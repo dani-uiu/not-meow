@@ -1,0 +1,292 @@
+// Checks for the parts that do not need a screen: rules, saving, the witness
+// code, Canvas answers, calendars and git logs. Run with: make test
+#include "../src/nm.h"
+#include "../src/totp.h"
+#include "../src/json.h"
+#include "../src/canvas.h"
+#include "../src/ical.h"
+#include "../src/checks.h"
+#include "../src/sprites.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails, runs;
+#define CHECK(c) do { runs++; if (!(c)) { fails++; printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+static char *slurp(const char *path) {
+    FILE *f = fopen(path, "rb"); if (!f) { printf("missing %s\n", path); exit(1); }
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    char *b = malloc((size_t)n + 1); size_t got = fread(b, 1, (size_t)n, f); b[got] = 0; fclose(f);
+    return b;
+}
+static char dir[512];
+static char *fixture(const char *name) { char p[700]; snprintf(p, sizeof p, "%s/%s", dir, name); return slurp(p); }
+
+static void test_totp(void) {
+    // RFC 6238 test vectors (SHA-1, key "12345678901234567890"), last 6 digits
+    const uint8_t *k = (const uint8_t *)"12345678901234567890";
+    CHECK(totp_at(k, 20, 59) == 287082);
+    CHECK(totp_at(k, 20, 1111111109) == 81804);
+    CHECK(totp_at(k, 20, 1111111111) == 50471);
+    CHECK(totp_at(k, 20, 1234567890) == 5924);
+    CHECK(totp_at(k, 20, 2000000000) == 279037);
+    char b32[64]; base32_encode(k, 20, b32, sizeof b32);
+    CHECK(!strcmp(b32, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"));
+    uint8_t back[40]; CHECK(base32_decode("gezd gnbv gy3t qojq gezd gnbv gy3t qojq", back, 40) == 20 && !memcmp(back, k, 20));
+    CHECK(base32_decode("not base32!", back, 40) < 0);
+    CHECK(totp_check(b32, "287 082", 59));
+    CHECK(totp_check(b32, "287082", 59 + 30));      // one step late still works
+    CHECK(!totp_check(b32, "287082", 59 + 90));
+    CHECK(!totp_check(b32, "28708", 59));
+    CHECK(!totp_check(b32, "28708a", 59));
+    uint8_t h[20]; sha1((const uint8_t *)"abc", 3, h);
+    CHECK(h[0] == 0xA9 && h[1] == 0x99 && h[19] == 0x9D);
+    char link[300]; totp_link("Ana María", b32, link, sizeof link);
+    CHECK(strstr(link, "otpauth://totp/Not%20Meow:Ana%20Mar%C3%ADa?secret=GEZD") == link);
+}
+
+static i64 at(int y, int mo, int d, int h, int mi) { return time_of(y, mo, d, h, mi, 0); }
+
+static void test_rules(void) {
+    Model m; model_defaults(&m);
+    i64 now = at(2027, 1, 11, 10, 0);
+    CHECK(!should_block(&m, now));                         // no apps chosen yet
+    str_copy(m.s.app[0].id, "notepad.exe", sizeof m.s.app[0].id); m.s.apps = 1;
+    CHECK(!should_block(&m, now));                         // nothing pending
+    Task *t = task_add(&m);
+    t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = now; t->due = at(2027, 1, 15, 23, 59);
+    CHECK(!task_counts(&m, t, now));                       // due Friday, it is Monday
+    CHECK(task_counts(&m, t, at(2027, 1, 13, 0, 0)));      // two days before
+    CHECK(!should_block(&m, at(2027, 1, 13, 7, 59)));      // before the day starts
+    CHECK(should_block(&m, at(2027, 1, 13, 8, 0)));
+    CHECK(!should_block(&m, at(2027, 1, 13, 21, 30)));     // after 9:30 PM
+    m.s.lead_days = 0;
+    CHECK(!task_counts(&m, t, at(2027, 1, 14, 23, 0)));
+    CHECK(task_counts(&m, t, at(2027, 1, 15, 0, 0)));
+    m.s.lead_days = 2;
+    // a time task belongs to its day and is done by its timer
+    Task *f = task_add(&m);
+    f->kind = KIND_TIME; f->free = FREE_TIMER; f->minutes = 25; f->due = now; f->created = now;
+    CHECK(task_counts(&m, f, now));
+    f->timer_started = now;
+    tick_rules(&m, now + 24 * 60);
+    CHECK(f->state == ST_PENDING);
+    tick_rules(&m, now + 25 * 60);
+    CHECK(f->state == ST_DONE && f->how == HOW_TIMER && f->done_at == now + 25 * 60);
+    // the witness wait runs out
+    Task *w = task_add(&m);
+    w->kind = KIND_DELIVER; w->free = FREE_WITNESS; w->due = now; w->witness_wait = 30; w->witness_asked = now;
+    tick_rules(&m, now + 29 * 60); CHECK(w->state == ST_PENDING);
+    tick_rules(&m, now + 30 * 60); CHECK(w->state == ST_DONE && w->how == HOW_WITNESS_LATE);
+    // emergency exit
+    CHECK(should_block(&m, at(2027, 1, 13, 9, 0)));
+    m.s.streak = 4;
+    emergency_exit(&m, at(2027, 1, 13, 9, 0));
+    CHECK(m.s.streak == 0 && !should_block(&m, at(2027, 1, 13, 9, 30)) && should_block(&m, at(2027, 1, 13, 10, 1)));
+    // hours across midnight
+    Settings s = m.s; s.day_start = 22 * 60; s.day_end = 2 * 60;
+    CHECK(in_hours(&s, at(2027, 1, 13, 23, 0)) && in_hours(&s, at(2027, 1, 14, 1, 0)) && !in_hours(&s, at(2027, 1, 14, 12, 0)));
+    CHECK(parse_hhmm("9:30") == 570 && parse_hhmm("21:05") == 1265 && parse_hhmm("9 pm") == 1260 && parse_hhmm("12am") == 0);
+    CHECK(parse_hhmm("25:00") < 0 && parse_hhmm("9:3") < 0 && parse_hhmm("") < 0 && parse_hhmm("24:00") == 1440);
+}
+
+static void test_streak(void) {
+    Model m; model_defaults(&m);
+    i64 d0 = at(2027, 1, 4, 12, 0);
+    day_roll(&m, d0);
+    for (int i = 0; i < 7; i++) {
+        i64 day = d0 + (i64)i * 86400;
+        Task *t = task_add(&m); t->kind = KIND_TIME; t->minutes = 25; t->due = day;
+        task_finish(&m, t, HOW_TIMER, day);
+        bool luna = day_roll(&m, day + 86400);
+        CHECK(m.s.streak == i + 1);
+        CHECK(luna == (i == 6));
+    }
+    CHECK(m.s.luna && m.s.best_streak == 7);
+    // a forgotten focus block breaks it
+    i64 day = d0 + 7 * 86400;
+    Task *t = task_add(&m); t->kind = KIND_TIME; t->minutes = 25; t->due = day;
+    day_roll(&m, day + 86400);
+    CHECK(m.s.streak == 0 && t->state == ST_GAVE_UP && m.s.best_streak == 7);
+    // a day with nothing to do keeps it as it was
+    m.s.streak = 3;
+    day_roll(&m, day + 2 * 86400);
+    CHECK(m.s.streak == 3);
+    // finished tasks are forgotten after a while, imported ones only once they are past
+    int before = m.n;
+    day_roll(&m, day + 10 * 86400);
+    CHECK(m.n < before);
+}
+
+static void test_save(void) {
+    Model m; model_defaults(&m);
+    str_copy(m.s.canvas_url, "https://experiencia21.tec.mx", sizeof m.s.canvas_url);
+    str_copy(m.s.canvas_token, "7~abc\\def", sizeof m.s.canvas_token);
+    m.s.apps = 2; str_copy(m.s.app[0].id, "Discord.exe", 160); str_copy(m.s.app[0].name, "Discord", 80);
+    str_copy(m.s.app[1].id, "com.valvesoftware.steam", 160);
+    m.s.witnesses = 1; str_copy(m.s.witness[0].name, "Mamá", 48); str_copy(m.s.witness[0].secret, "JBSWY3DPEHPK3PXP", 40);
+    m.s.streak = 5; m.s.luna = true; m.s.who = WHO_LUNA;
+    Task *t = task_add(&m);
+    str_copy(t->title, "Ensayo\nde [historia] = 3", sizeof t->title);
+    t->kind = KIND_DELIVER; t->free = FREE_CANVAS; t->due = 1800000000; t->canvas_course = 12; t->canvas_assignment = 345;
+    str_copy(t->source, "canvas:12:345", sizeof t->source);
+    char *txt = model_write(&m);
+    Model r; model_read(&r, txt);
+    CHECK(!strcmp(r.s.canvas_token, "7~abc\\def"));
+    CHECK(r.s.apps == 2 && !strcmp(r.s.app[0].name, "Discord") && !strcmp(r.s.app[1].id, "com.valvesoftware.steam"));
+    CHECK(r.s.witnesses == 1 && !strcmp(r.s.witness[0].name, "Mamá"));
+    CHECK(r.n == 1 && !strcmp(r.t[0].title, "Ensayo\nde [historia] = 3") && r.t[0].canvas_assignment == 345 && r.t[0].due == 1800000000);
+    CHECK(r.s.who == WHO_LUNA && r.s.streak == 5 && r.next_id == m.next_id);
+    CHECK(r.s.canvas_import && r.s.autostart);
+    free(txt);
+    // a broken hand edit does not break the app
+    model_read(&r, "[settings]\nwho=99\nday_start=-5\n[task]\nid=7\nkind=4\nfree=12\nwitness=3\n[nonsense]\nx=1\n");
+    CHECK(r.s.who == WHO_MISIFUS && r.s.day_start == 480 && r.n == 1 && r.t[0].kind == KIND_DELIVER && r.t[0].free == FREE_TIMER && r.next_id == 8);
+    model_read(&r, "[settings]\nwho=3\n");          // Luna, but not unlocked
+    CHECK(r.s.who == WHO_MISIFUS);
+    model_read(&r, "");
+    CHECK(r.n == 0 && r.s.day_end == 1290);
+}
+
+static void test_json(void) {
+    JNode *j = json_parse("{\"a\":[1,2,{\"b\":\"x\\u00e9\\ud83d\\ude00\"}],\"n\":null,\"t\":true,\"big\":123456789012}");
+    CHECK(j && json_len(json_get(j, "a")) == 3);
+    CHECK(!strcmp(json_str(json_at(json_get(j, "a"), 2), "b"), "x\xc3\xa9\xf0\x9f\x98\x80"));
+    CHECK(json_is_null(j, "n") && json_is_null(j, "missing") && !json_is_null(j, "t"));
+    CHECK(json_int(j, "big", 0) == 123456789012LL);
+    json_free(j);
+    CHECK(!json_parse("<html>"));
+    CHECK(!json_parse("{\"a\":1,}"));
+    CHECK(!json_parse("{\"a\":1} trailing"));
+    CHECK(!json_parse(""));
+    j = json_parse("while(1);[1]"); CHECK(j && json_len(j) == 1); json_free(j);
+    CHECK(iso8601("2026-12-18T05:59:59Z") == 1797573599);
+    CHECK(iso8601("2026-12-17T23:59:59-06:00") == 1797573599);
+    CHECK(iso8601("2026-12-18T05:59:59.123Z") == 1797573599);
+    CHECK(iso8601("nope") == 0 && iso8601(0) == 0);
+}
+
+static void test_canvas(void) {
+    char b[300];
+    CHECK(canvas_base("experiencia21.tec.mx/courses/1", b, sizeof b) && !strcmp(b, "https://experiencia21.tec.mx"));
+    CHECK(canvas_base(" HTTPS://School.Instructure.com/ ", b, sizeof b) && !strcmp(b, "https://school.instructure.com"));
+    CHECK(canvas_base("http://127.0.0.1:8765", b, sizeof b) && !strcmp(b, "http://127.0.0.1:8765"));
+    CHECK(canvas_base("http://school.edu", b, sizeof b) && !strcmp(b, "https://school.edu"));   // never send a token over plain http
+    CHECK(!canvas_base("hola", b, sizeof b));
+    CHECK(!canvas_base("", b, sizeof b));
+    CHECK(!canvas_base("a b.com", b, sizeof b));
+    CHECK(!canvas_base("evil.com@x", b, sizeof b));
+    i64 c, a;
+    CHECK(canvas_parse_link("https://experiencia21.tec.mx/courses/53/assignments/1290?module_item_id=9", &c, &a) == CL_ASSIGNMENT && c == 53 && a == 1290);
+    CHECK(canvas_parse_link("https://x.instructure.com/courses/1/quizzes/77", &c, &a) == CL_QUIZ && a == 77);
+    CHECK(canvas_parse_link("https://x.instructure.com/courses/1/discussion_topics/8", &c, &a) == CL_DISCUSSION && a == 8);
+    CHECK(canvas_parse_link("https://x.instructure.com/courses/1/pages/intro", &c, &a) == CL_NONE);
+    CHECK(canvas_parse_link("cualquier cosa", &c, &a) == CL_NONE);
+    canvas_url_submission("https://s.edu", 1, 2, b, sizeof b);
+    CHECK(!strcmp(b, "https://s.edu/api/v1/courses/1/assignments/2/submissions/self"));
+
+    struct { const char *file; int status, want; } cases[] = {
+        { "sub_submitted.json", 200, CV_DONE }, { "sub_unsubmitted.json", 200, CV_NOT_YET },
+        { "sub_graded_no_file.json", 200, CV_DONE }, { "sub_late.json", 200, CV_DONE },
+        { "sub_pending_review.json", 200, CV_DONE }, { "sub_excused.json", 200, CV_DONE },
+        { "sub_missing.json", 200, CV_NOT_YET }, { "err_401.json", 401, CV_BAD_TOKEN },
+        { "err_401.json", 200, CV_BAD_TOKEN }, { "err_404.json", 404, CV_NOT_FOUND },
+        { "login_page.html", 200, CV_NOT_CANVAS }, { "sub_unsubmitted.json", 503, CV_SERVER },
+        { "sub_unsubmitted.json", 0, CV_NO_NET }, { "err_401.json", 403, CV_BAD_TOKEN },
+        { "sub_unsubmitted.json", 302, CV_ODD },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        char *body = fixture(cases[i].file);
+        int got = canvas_read_submission(cases[i].status, body);
+        if (got != cases[i].want) printf("  %s %d -> %d, wanted %d\n", cases[i].file, cases[i].status, got, cases[i].want);
+        CHECK(got == cases[i].want);
+        free(body);
+    }
+    char name[64] = "";
+    char *self = fixture("self.json");
+    CHECK(canvas_read_self(200, self, name, sizeof name) == CV_DONE && !strcmp(name, "Daniel"));
+    free(self);
+    i64 asg = 0; char *quiz = fixture("quiz.json");
+    CHECK(canvas_read_lookup(200, quiz, &asg) == CV_DONE && asg == 9911);
+    free(quiz);
+
+    Model m; model_defaults(&m);
+    i64 now = 1797573599 - 3 * 86400;        // Dec 14 2026
+    char *pl = fixture("planner.json"); int changed;
+    CHECK(canvas_read_planner(&m, 200, pl, now, &changed) == CV_DONE);
+    // 6 items: 2 assignments to do, 1 quiz to do, 1 already submitted, 1 ungraded discussion, 1 calendar event
+    CHECK(m.n == 3 && changed == 3);
+    Task *t = task_by_source(&m, "canvas:501:7001");
+    CHECK(t && t->free == FREE_CANVAS && t->kind == KIND_DELIVER && t->canvas_course == 501 && t->due == iso8601("2026-12-18T05:59:00Z"));
+    CHECK(t && strstr(t->title, "Ensayo final") && strstr(t->title, "Historia"));
+    CHECK(task_by_source(&m, "canvas:502:9911"));       // the quiz, by its assignment
+    CHECK(!task_by_source(&m, "canvas:501:7004"));      // already handed in: not added
+    // the same answer again changes nothing; then one of them gets handed in
+    CHECK(canvas_read_planner(&m, 200, pl, now, &changed) == CV_DONE && changed == 0 && m.n == 3);
+    free(pl);
+    pl = fixture("planner_after.json");
+    CHECK(canvas_read_planner(&m, 200, pl, now + 3600, &changed) == CV_DONE);
+    t = task_by_source(&m, "canvas:501:7001");
+    CHECK(t && t->state == ST_DONE && t->how == HOW_CANVAS);
+    t = task_by_source(&m, "canvas:501:7002");
+    CHECK(t && t->state == ST_PENDING && t->due == iso8601("2026-12-20T05:59:00Z"));   // the due date moved
+    free(pl);
+    CHECK(canvas_read_planner(&m, 401, "{\"errors\":[{\"message\":\"Invalid access token.\"}]}", now, &changed) == CV_BAD_TOKEN);
+    CHECK(canvas_read_planner(&m, 200, "{\"not\":\"a list\"}", now, &changed) == CV_ODD);
+}
+
+static void test_ical(void) {
+    char *ics = fixture("calendar.ics");
+    CalEvent ev[64];
+    i64 from = at(2027, 1, 4, 0, 0), to = at(2027, 1, 18, 0, 0);
+    int n = ical_events(ics, from, to, ev, 64);
+    for (int i = 0; i < n; i++) { When w = when_of(ev[i].start); printf("  %04d-%02d-%02d %02d:%02d %s\n", w.y, w.mo, w.d, w.h, w.mi, ev[i].title); }
+    // a Mon/Wed class for two weeks, minus a skipped Monday and a moved Wednesday (2), the moved one (1),
+    // an all-day deadline (1), a UTC event (1), a daily thing with COUNT=3 (3), a cancelled event (0)
+    CHECK(n == 8);
+    int mondays = 0, moved = 0, allday = 0;
+    for (int i = 0; i < n; i++) {
+        When w = when_of(ev[i].start);
+        if (!strcmp(ev[i].title, "Cálculo, clase") && w.wday == 1) mondays++;
+        if (!strcmp(ev[i].title, "Cálculo, clase (movida)")) { moved++; CHECK(w.h == 12); }
+        if (ev[i].allday) { allday++; CHECK(!strcmp(ev[i].title, "Entrega: proyecto, parte 1")); When d = when_of(ical_due(&ev[i])); CHECK(d.h == 23 && d.mi == 59); }
+        if (!strcmp(ev[i].title, "Llamada")) { CHECK(ev[i].start == 1799604000); }
+    }
+    CHECK(mondays == 1 && moved == 1 && allday == 1);
+    for (int i = 1; i < n; i++) CHECK(ev[i - 1].start <= ev[i].start);
+    CHECK(ical_events("<html>no</html>", from, to, ev, 64) < 0);
+    free(ics);
+}
+
+static void test_checks(void) {
+    CHECK(file_done(100, true, 101, 5) && !file_done(100, true, 100, 5) && !file_done(100, true, 200, 0) && !file_done(100, false, 200, 5));
+    const char *log =
+        "0000000000000000000000000000000000000000 aaaa Dani <d@x> 1765000000 -0600\tcommit (initial): primero\n"
+        "aaaa bbbb Dani <d@x> 1765000500 -0600\tcheckout: moving from main to tarea\n"
+        "bbbb cccc Dani Ayala <d@x> 1765001000 +0100\tcommit: arreglo\n"
+        "cccc dddd Dani <d@x> 1765002000 -0600\treset: moving to HEAD~1\n";
+    CHECK(gitlog_commit_after(log, 1765000999));
+    CHECK(!gitlog_commit_after(log, 1765001000));       // the checkout and reset later do not count
+    CHECK(gitlog_commit_after(log, 1764999999));
+    CHECK(!gitlog_commit_after("", 0) && !gitlog_commit_after(0, 0));
+    char p[600];
+    CHECK(git_log_path("C:\\code\\proyecto\\", false, 0, p, sizeof p) && !strcmp(p, "C:\\code\\proyecto\\.git\\logs\\HEAD"));
+    CHECK(git_log_path("/Users/dani/p", false, 0, p, sizeof p) && !strcmp(p, "/Users/dani/p/.git/logs/HEAD"));
+    CHECK(git_log_path("/Users/dani/p", true, "gitdir: /Users/dani/main/.git/worktrees/p\n", p, sizeof p) && !strcmp(p, "/Users/dani/main/.git/worktrees/p/logs/HEAD"));
+    CHECK(git_log_path("/Users/dani/p", true, "gitdir: ../.git/modules/p\n", p, sizeof p) && !strcmp(p, "/Users/dani/p/../.git/modules/p/logs/HEAD"));
+    CHECK(!git_log_path("/x", true, "garbage", p, sizeof p));
+}
+
+static void test_sprites(void) {
+    for (int w = 0; w < WHO_N; w++) for (int a = 0; a < AN_N; a++) { const SprSet *s = spr_anim(w, a); CHECK(s && s->n > 0 && s->w > 0); }
+    CHECK(spr_anim(WHO_MISIFUS, AN_ECHADO)->ay > 0);
+    CHECK(spr_icon(IC_TIMER)->w > 0);
+}
+
+int main(int argc, char **argv) {
+    snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
+    test_totp(); test_rules(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites();
+    printf("%d checks, %d failed\n", runs, fails);
+    return fails != 0;
+}

@@ -1,0 +1,123 @@
+#define _POSIX_C_SOURCE 200809L
+// Draws every screen of the main window and a covered window into pictures,
+// with a pretend platform, so the screens can be looked at without Windows or a Mac.
+#include "../src/plat.h"
+#include "../src/sprites.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <sys/stat.h>
+
+static i64 fake_now = 0;
+uint32_t plat_ticks(void) { return 123456; }
+i64 plat_now(void) { return fake_now; }
+const char *plat_data_dir(void) { return "build/shots"; }
+char *plat_read_file(const char *path, size_t *len) { (void)path; (void)len; return 0; }
+bool plat_write_file(const char *p, const char *d, size_t l) { (void)p; (void)d; (void)l; return true; }
+bool plat_stat(const char *p, bool *d, i64 *m, i64 *s) { (void)p; *d = false; *m = 0; *s = 0; return false; }
+void plat_random(uint8_t *o, int n) { for (int i = 0; i < n; i++) o[i] = (uint8_t)(i * 37 + 11); }
+int plat_http_get(const char *u, const char *b) { (void)u; (void)b; return 0; }
+bool plat_http_take(int id, HttpResp *r) { (void)id; (void)r; return false; }
+void plat_open_url(const char *u) { (void)u; }
+void plat_choose_path(int p, bool f) { (void)p; (void)f; }
+char *plat_clipboard(void) { return 0; }
+int plat_running_apps(AppRef *o, int cap) {
+    const char *n[] = { "Discord", "Steam", "Spotify", "Google Chrome", "Visual Studio Code", "Roblox" };
+    int k = 0; for (; k < 6 && k < cap; k++) { snprintf(o[k].id, 160, "%s.exe", n[k]); snprintf(o[k].name, 80, "%s", n[k]); }
+    return k;
+}
+bool plat_app_from_path(const char *p, AppRef *o) { (void)p; (void)o; return false; }
+void plat_autostart(bool on) { (void)on; }
+static int lang = 2;
+int plat_ui_lang(void) { return lang; }
+void plat_show_main(void) {}
+void plat_quit(void) {}
+void plat_sleep(int ms) { (void)ms; }
+const char *plat_self_id(void) { return "notmeow.exe"; }
+
+void app_debug_screen(int s, int task);
+void app_debug_witness(const char *name);
+Model *app_debug_model(void);
+
+static void save(const Canvas *c, const char *name, int S) {
+    char p[300]; snprintf(p, sizeof p, "build/shots/%s.ppm", name);
+    FILE *f = fopen(p, "wb");
+    fprintf(f, "P6 %d %d 255\n", c->w * S, c->h * S);
+    for (int y = 0; y < c->h * S; y++) for (int x = 0; x < c->w * S; x++) {
+        u32 v = c->px[(y / S) * c->w + x / S]; int a = v >> 24;
+        // over a grey checker so transparency shows
+        int bg = ((x / 8 + y / 8) & 1) ? 0x88 : 0x99;
+        unsigned char px[3] = { (unsigned char)((((v >> 16) & 255) * a + bg * (255 - a)) / 255), (unsigned char)((((v >> 8) & 255) * a + bg * (255 - a)) / 255), (unsigned char)(((v & 255) * a + bg * (255 - a)) / 255) };
+        fwrite(px, 1, 3, f);
+    }
+    fclose(f);
+}
+static Input none(void) { Input in; memset(&in, 0, sizeof in); in.mx = in.my = -1; return in; }
+
+int main(void) {
+    mkdir("build", 0755); mkdir("build/shots", 0755);
+    setenv("TZ", "America/Mexico_City", 1); tzset();
+    fake_now = time_of(2027, 1, 13, 10, 20, 0);
+    setenv("NOTMEOW_DEMO", "1", 1);
+    app_init();
+    Model *m = app_debug_model();
+    // a fuller day than the demo
+    m->s.day_start = 8 * 60; m->s.day_end = 21 * 60 + 30;
+    str_copy(m->s.canvas_url, "experiencia21.tec.mx", URL_MAX); str_copy(m->s.canvas_token, "7~abcdef", 200);
+    m->s.witnesses = 1; str_copy(m->s.witness[0].name, "Mamá", 48); str_copy(m->s.witness[0].secret, "JBSWY3DPEHPK3PXP", 40);
+    m->t[0].witness = 0;
+    Task *t = task_add(m); str_copy(t->title, "Ensayo final · Historia de México", TITLE_MAX); t->kind = KIND_DELIVER; t->free = FREE_CANVAS;
+    t->due = time_of(2027, 1, 14, 23, 59, 0); t->canvas_course = 501; t->canvas_assignment = 7001; t->created = fake_now - 86400;
+    t = task_add(m); str_copy(t->title, "Proyecto de programación", TITLE_MAX); t->kind = KIND_DELIVER; t->free = FREE_COMMIT;
+    t->due = time_of(2027, 1, 20, 23, 59, 0); str_copy(t->path, "C:\\Users\\dani\\code\\proyecto", PATH_MAX_NM); t->created = fake_now - 86400;
+    t = task_add(m); str_copy(t->title, "Reporte de laboratorio", TITLE_MAX); t->kind = KIND_DELIVER; t->free = FREE_FILE;
+    t->due = time_of(2027, 1, 12, 23, 59, 0); str_copy(t->path, "C:\\Users\\dani\\Documents\\reporte.docx", PATH_MAX_NM); t->created = fake_now - 86400 * 3;
+    t = task_add(m); str_copy(t->title, "Quiz 3: derivadas · Cálculo", TITLE_MAX); t->kind = KIND_DELIVER; t->free = FREE_CANVAS;
+    t->due = time_of(2027, 1, 11, 23, 59, 0); t->state = ST_DONE; t->how = HOW_CANVAS; t->done_at = fake_now - 3600;
+
+    Canvas c = canvas_new(APP_W, APP_H);
+    Input in = none();
+    for (int l = 2; l >= 1; l--) {
+        lang = l;
+        const char *sfx = l == 2 ? "es" : "en";
+        struct { int screen, task; const char *name; } list[] = {
+            { 0, 0, "1-hoy" }, { 1, 1, "2-testigo" }, { 1, 2, "3-timer" }, { 1, 3, "4-canvas" }, { 1, 4, "5-commit" }, { 1, 6, "6-listo" },
+            { 2, 0, "7-nueva" }, { 3, 0, "8-ajustes" }, { 4, 0, "9-apps" }, { 7, 0, "10-emergencia" }, { 8, 0, "11-luna" },
+        };
+        for (size_t i = 0; i < sizeof list / sizeof *list; i++) {
+            app_debug_screen(list[i].screen, list[i].task);
+            app_frame(&c, &in); app_frame(&c, &in);
+            char n[64]; snprintf(n, sizeof n, "%s-%s", list[i].name, sfx);
+            save(&c, n, 2);
+        }
+        app_debug_witness("Mamá"); app_frame(&c, &in);
+        char n[64]; snprintf(n, sizeof n, "12-qr-%s", sfx); save(&c, n, 2);
+        // settings scrolled down
+        app_debug_screen(3, 0);
+        Input wheel = none(); wheel.mx = 100; wheel.my = 200; wheel.wheel = -12;
+        app_frame(&c, &wheel); app_frame(&c, &in);
+        snprintf(n, sizeof n, "13-ajustes-abajo-%s", sfx); save(&c, n, 2);
+        // the note and the cat on a covered window
+        Canvas card = canvas_new(CARD_W, CARD_H); app_card(&card);
+        snprintf(n, sizeof n, "14-nota-%s", sfx); save(&card, n, 3);
+        canvas_free(&card);
+    }
+    for (int who = 0; who < 3; who++) {
+        m->s.who = who;
+        Canvas cat = canvas_new(CAT_W * 4, CAT_H);
+        int anims[] = { AN_LLEGAR, AN_ECHADO, AN_MOLESTO, AN_DORMIDO };
+        for (int a = 0; a < 4; a++) {
+            Cat k = { 0 }; k.anim = anims[a]; k.frame = 1;
+            Canvas one = canvas_new(CAT_W, CAT_H); cat_draw(&one, &k);
+            for (int y = 0; y < CAT_H; y++) for (int x = 0; x < CAT_W; x++) cat.px[y * cat.w + a * CAT_W + x] = one.px[y * CAT_W + x];
+            for (int x = 0; x < CAT_W; x++) if (!(cat.px[CAT_EDGE * cat.w + a * CAT_W + x] >> 24)) cat.px[CAT_EDGE * cat.w + a * CAT_W + x] = 0xFF3366CC;
+            canvas_free(&one);
+        }
+        char n[64]; snprintf(n, sizeof n, "15-gato-%d", who); save(&cat, n, 3);
+        canvas_free(&cat);
+    }
+    canvas_free(&c);
+    puts("ok");
+    return 0;
+}

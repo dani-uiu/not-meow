@@ -1,0 +1,145 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # The shared code: rules, saving, Canvas, the calendar, the witness code.
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit checks (three time zones)
+        run: make test
+      - name: Canvas self test over real HTTP
+        run: make selftest
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: cmd
+        run: build.bat
+      - name: Canvas self test through WinHTTP
+        shell: pwsh
+        run: |
+          $env:NOTMEOW_DIR = "$PWD\ci-self"
+          $srv = Start-Process python -ArgumentList "tests/fake_canvas.py","8765" -PassThru -WindowStyle Hidden
+          Start-Sleep 2
+          $p = Start-Process .\NotMeow.exe -ArgumentList "--selftest","http://127.0.0.1:8765" -PassThru -Wait
+          Get-Content "$env:NOTMEOW_DIR\selftest.txt"
+          Stop-Process $srv -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "self test failed: $($p.ExitCode)" }
+      - name: Cover Notepad and take pictures
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $op = [System.Drawing.CopyPixelOperation]::SourceCopy -bor [System.Drawing.CopyPixelOperation]::CaptureBlt
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size, $op)
+            $bmp.Save("$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+            $ps = New-Object System.Drawing.Imaging.EncoderParameters 1
+            $ps.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 55L
+            $bmp.Save("$name.jpg", $enc, $ps)
+            Write-Output "BEGIN $name"; Write-Output ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$name.jpg"))); Write-Output "END $name"
+          }
+          $env:NOTMEOW_DIR = "$PWD\ci-demo"
+          $env:NOTMEOW_DEMO = "1"
+          $env:NOTMEOW_SHOT = "$PWD\main-window.bmp"
+          Start-Process notepad
+          Start-Sleep 3
+          $app = Start-Process .\NotMeow.exe -PassThru
+          Start-Sleep 4
+          Shot "win-1"
+          Start-Sleep 6
+          Shot "win-2"
+          Start-Process notepad
+          Start-Sleep 4
+          Shot "win-3"
+          if ($app.HasExited) { throw "Not Meow closed by itself" } else { "still running" }
+          Stop-Process $app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: |
+            NotMeow.exe
+            win-*.png
+            main-window.bmp
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ./build-mac.sh
+      - name: Check both architectures are inside
+        run: lipo -info "build/Not Meow.app/Contents/MacOS/NotMeow"
+      - name: Canvas self test through NSURLSession
+        run: |
+          python3 tests/fake_canvas.py 8765 & SRV=$!
+          sleep 2
+          NOTMEOW_DIR=$PWD/ci-self "build/Not Meow.app/Contents/MacOS/NotMeow" --selftest http://127.0.0.1:8765; S=$?
+          cat ci-self/selftest.txt
+          kill $SRV
+          exit $S
+      - name: Cover TextEdit and take pictures
+        run: |
+          echo "Tarea pendiente" > /tmp/notas.txt
+          open -a TextEdit /tmp/notas.txt
+          sleep 4
+          NOTMEOW_DIR=$PWD/ci-demo NOTMEOW_DEMO=1 "build/Not Meow.app/Contents/MacOS/NotMeow" &
+          sleep 5
+          screencapture -x mac-1.png
+          sleep 6
+          screencapture -x mac-2.png
+          osascript -e 'tell application "TextEdit" to activate' || true
+          sleep 3
+          screencapture -x mac-3.png
+          pgrep -x NotMeow && echo "still running"
+          log show --last 1m --predicate 'process == "NotMeow" AND (messageType == error OR messageType == fault)' --style compact | tail -20 || true
+          for f in mac-1 mac-2 mac-3; do
+            sips -Z 1100 -s format jpeg -s formatOptions 55 $f.png --out $f.jpg >/dev/null
+            echo "BEGIN $f"; base64 -i $f.jpg | tr -d '\n'; echo; echo "END $f"
+          done
+          pkill -x NotMeow || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac
+          path: |
+            build/NotMeow-mac.zip
+            mac-*.png
+
+  # A tag like v0.1.0 makes a draft release with both downloads. It stays a draft until someone publishes it by hand.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [checks, windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dl/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: dl/mac
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${GITHUB_REF_NAME#v}
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Not Meow $V" --notes "" \
+            dl/windows/NotMeow.exe "$(find dl/mac -name NotMeow-mac.zip | head -1)"

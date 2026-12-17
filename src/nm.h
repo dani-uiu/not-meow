@@ -1,0 +1,109 @@
+// Not Meow: the shared model. Tasks, settings and the rules that decide when
+// the cat lies on your forbidden apps. No operating system calls in here, so
+// the tests can run it anywhere.
+#pragma once
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+
+typedef int64_t i64;
+
+enum { KIND_TIME, KIND_DELIVER };
+enum { FREE_TIMER, FREE_FILE, FREE_CANVAS, FREE_COMMIT, FREE_WITNESS, FREE_N };
+enum { ST_PENDING, ST_DONE, ST_GAVE_UP };
+// How a task got done, for the history and the streak.
+enum { HOW_NONE, HOW_TIMER, HOW_FILE, HOW_CANVAS, HOW_COMMIT, HOW_WITNESS, HOW_WITNESS_LATE, HOW_BY_HAND };
+
+#define TITLE_MAX 120
+#define PATH_MAX_NM 520
+#define URL_MAX 400
+
+typedef struct {
+    int id;
+    char title[TITLE_MAX];
+    int kind, free;            // KIND_*, FREE_*
+    int state, how;            // ST_*, HOW_*
+    i64 created, due, done_at; // unix seconds; due: deadline (delivery) or the day it belongs to (time)
+    int minutes;               // KIND_TIME
+    i64 timer_started;         // 0 until you press Start
+    char path[PATH_MAX_NM];    // FREE_FILE: the file; FREE_COMMIT: the repository folder
+    i64 canvas_course, canvas_assignment;
+    int witness;               // index into Settings.witness
+    int witness_wait;          // minutes before the cat gives up waiting for the witness
+    i64 witness_asked;         // 0 until you ask
+    char source[96];           // "canvas:123:456", "ical:<uid>@<yyyymmdd>" or ""
+} Task;
+
+#define WITNESS_MAX 8
+typedef struct { char name[48]; char secret[40]; } Witness;   // secret in base32
+
+#define APPS_MAX 32
+typedef struct { char id[160]; char name[80]; } AppRef;      // id: exe name on Windows, bundle id on Mac
+
+typedef struct {
+    int who;                   // WHO_* (Luna only once unlocked)
+    int day_start, day_end;    // minutes after midnight; the cat only works inside
+    int lead_days;             // delivery tasks start counting this many days before they are due
+    AppRef app[APPS_MAX]; int apps;
+    char canvas_url[URL_MAX];  // https://school.instructure.com
+    char canvas_token[200];
+    char ical_url[URL_MAX];
+    Witness witness[WITNESS_MAX]; int witnesses;
+    int streak, best_streak;
+    bool luna, luna_seen;      // unlocked / the welcome was shown
+    int last_day;              // yyyymmdd of the last day the streak looked at
+    bool day_good, day_bad;    // today so far: something got done / something failed
+    int lang;                  // 0 automatic, 1 English, 2 Spanish
+    i64 pause_until;           // after an emergency exit the cat steps aside until then
+    bool canvas_import;        // bring Canvas assignments in by themselves
+    bool autostart;            // open when you sign in
+} Settings;
+
+#define TASKS_MAX 200
+typedef struct {
+    Settings s;
+    Task t[TASKS_MAX]; int n;
+    int next_id;
+} Model;
+
+// ---- time ------------------------------------------------------------------
+typedef struct { int y, mo, d, h, mi, s, wday; } When;     // local time, mo 1..12, wday 0 = Sunday
+When when_of(i64 t);
+i64 time_of(int y, int mo, int d, int h, int mi, int s);    // local wall time -> unix
+int day_key(i64 t);                                         // yyyymmdd, local
+i64 day_start_of(i64 t);                                    // local midnight
+
+// ---- tasks -----------------------------------------------------------------
+void model_defaults(Model *m);
+Task *task_add(Model *m);                                   // zeroed, with an id; null when full
+Task *task_find(Model *m, int id);
+void task_remove(Model *m, int id);
+Task *task_by_source(Model *m, const char *source);
+
+// Does this task keep the cat on your apps right now?
+bool task_counts(const Model *m, const Task *t, i64 now);
+// How many tasks count right now (pending and due soon enough).
+int pending_now(const Model *m, i64 now);
+bool in_hours(const Settings *s, i64 now);
+// The one question the platform asks: should forbidden apps be covered?
+bool should_block(const Model *m, i64 now);
+
+// Marks a task done (or given up) and keeps the day's record.
+void task_finish(Model *m, Task *t, int how, i64 now);
+void task_give_up(Model *m, Task *t, i64 now);
+void emergency_exit(Model *m, i64 now);
+// Call often. Closes days that ended, moves the streak, unlocks Luna.
+// Returns true when Luna was just unlocked.
+bool day_roll(Model *m, i64 now);
+// Time tasks whose timer ran out, witness waits that expired.
+void tick_rules(Model *m, i64 now);
+
+// ---- saving ----------------------------------------------------------------
+// Text, one "key=value" per line, sections in [brackets].
+char *model_write(const Model *m);                          // malloc'd
+void model_read(Model *m, const char *text);
+
+// ---- small helpers ---------------------------------------------------------
+void str_copy(char *dst, const char *src, size_t cap);
+bool str_starts(const char *s, const char *prefix);
+int parse_hhmm(const char *s);                              // "9:30", "21:05" -> minutes, -1 if not

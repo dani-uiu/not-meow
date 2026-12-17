@@ -1,0 +1,44 @@
+# Not Meow
+
+A cat that lies down on the apps you shouldn't be opening yet.
+
+You write down what you have to do today (or bring it in from Canvas or your calendar), pick the apps that pull you away, and while something is still pending, the cat sits on top of them. When you finish, he gets up and leaves.
+
+[Leer en español](README.es.md)
+
+## How you get your apps back
+
+Each task says how it counts as done:
+
+- **Timer**: you worked on it for the minutes you chose.
+- **File**: a file you picked was saved after you made the task.
+- **Canvas**: the assignment shows as submitted in Canvas.
+- **Commit**: a new commit appears in a repository you picked.
+- **Witness**: someone you trust gives you the 6-digit code from their phone. If they don't answer in time, the task frees itself.
+
+There is an emergency exit too. It asks you to wait a minute, then the cat takes an hour off and your streak starts over.
+
+## Cats
+
+Misifus, Triki and Dami. There is a fourth one if you keep it up for a week.
+
+## Download
+
+Windows and Mac builds are on the Releases page. The app is light and runs from the tray (Windows) or the menu bar (Mac).
+
+On a Mac the app is not signed by Apple, so the first time you open it, right-click it and choose Open.
+
+## Canvas and calendar
+
+- **Canvas**: in Canvas, open Account > Settings > New access token, and paste the token and your school's Canvas address in Not Meow's settings. Not Meow only reads your assignments and whether you submitted them.
+- **Calendar**: paste your calendar's private iCal address in settings to pick events and turn them into tasks.
+
+## Building it yourself
+
+- Windows: `build.bat` with MinGW-w64 gcc.
+- Mac: `./build-mac.sh` with the Xcode command line tools.
+- Checks on Linux: `make test` and `make selftest`.
+
+## License
+
+MIT. The pixel font comes from Tomcoonery, and the QR code library is Project Nayuki's (MIT).

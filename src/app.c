@@ -1,0 +1,998 @@
+// Not Meow: everything both platforms share. The model, the checks that free
+// you, talking to Canvas and the calendar, the cat on covered windows, and the
+// screens of the main window.
+#include "plat.h"
+#include "ui.h"
+#include "sprites.h"
+#include "canvas.h"
+#include "ical.h"
+#include "checks.h"
+#include "json.h"
+#include "totp.h"
+#include "vendor/qrcodegen.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static Model M;
+static bool dirty; static uint32_t dirty_at;
+static void changed(void) { if (!dirty) dirty_at = plat_ticks(); dirty = true; }
+
+static bool es(void) { int l = M.s.lang ? M.s.lang : plat_ui_lang(); return l == 2; }
+static const char *T(const char *spanish, const char *english) { return es() ? spanish : english; }
+
+// ---- saving -------------------------------------------------------------------
+static char save_path[700];
+void app_save_now(void) {
+    char *txt = model_write(&M);
+    if (txt && plat_write_file(save_path, txt, strlen(txt))) dirty = false;
+    free(txt);
+}
+
+// ---- time words -----------------------------------------------------------------
+static int days_apart(i64 from, i64 to) {      // whole local days, rounding across DST
+    i64 x = day_start_of(to) - day_start_of(from);
+    return (int)((x >= 0 ? x + 43200 : x - 43200) / 86400);
+}
+static void fmt_clock(int mins, char *out) { sprintf(out, "%d:%02d", mins / 60 % 24, mins % 60); }
+static void fmt_when(i64 t, i64 now, char *out, int cap) {
+    static const char *dES[] = { "dom", "lun", "mar", "mié", "jue", "vie", "sáb" }, *dEN[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+    static const char *mES[] = { "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic" };
+    static const char *mEN[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    When w = when_of(t); char clock[8]; fmt_clock(w.h * 60 + w.mi, clock);
+    int dd = days_apart(now, t);
+    if (dd == 0) snprintf(out, (size_t)cap, "%s %s", T("hoy", "today"), clock);
+    else if (dd == 1) snprintf(out, (size_t)cap, "%s %s", T("mañana", "tomorrow"), clock);
+    else if (dd == -1) snprintf(out, (size_t)cap, "%s %s", T("ayer", "yesterday"), clock);
+    else if (es()) snprintf(out, (size_t)cap, "%s %d %s %s", dES[w.wday], w.d, mES[w.mo - 1], clock);
+    else snprintf(out, (size_t)cap, "%s %s %d %s", dEN[w.wday], mEN[w.mo - 1], w.d, clock);
+}
+static void fmt_day(i64 t, i64 now, char *out, int cap) {
+    char b[48]; fmt_when(t, now, b, sizeof b);
+    char *sp = strrchr(b, ' '); if (sp) *sp = 0;
+    str_copy(out, b, (size_t)cap);
+}
+
+// ---- the network ------------------------------------------------------------------
+enum { JOB_NONE, JOB_SELF, JOB_PLANNER, JOB_SUB, JOB_LOOKUP, JOB_ICAL };
+typedef struct { int type, task; } Job;
+static Job queue[32]; static int nq;
+static Job job; static int job_http;
+static char canvas_base_url[URL_MAX];
+static char canvas_msg[200]; static bool canvas_ok;
+static char ical_msg[200]; static CalEvent cal[80]; static int ncal = -1; static uint32_t cal_at;
+static uint32_t last_planner, last_sub_round, last_local;
+typedef struct { int id, cv; i64 at; } Seen;
+static Seen seen[64];
+
+static void remember(int id, int cv) {
+    int slot = 0;
+    for (int i = 0; i < 64; i++) { if (seen[i].id == id) { slot = i; break; } if (seen[i].at < seen[slot].at) slot = i; }
+    seen[slot] = (Seen){ id, cv, plat_now() };
+}
+static Seen *seen_of(int id) { for (int i = 0; i < 64; i++) if (seen[i].id == id && seen[i].at) return &seen[i]; return 0; }
+static bool canvas_ready(void) { return M.s.canvas_token[0] && canvas_base(M.s.canvas_url, canvas_base_url, sizeof canvas_base_url); }
+static void enqueue(int type, int task) {
+    if (job.type == type && job.task == task) return;
+    for (int i = 0; i < nq; i++) if (queue[i].type == type && queue[i].task == task) return;
+    if (nq < 32) queue[nq++] = (Job){ type, task };
+}
+static const char *cv_words(int cv) {
+    switch (cv) {
+    case CV_DONE: return T("Canvas dice que ya está entregada.", "Canvas says it is handed in.");
+    case CV_NOT_YET: return T("Canvas todavía no la ve entregada.", "Canvas does not show it handed in yet.");
+    case CV_BAD_TOKEN: return T("Canvas no aceptó el token. Revisa que esté completo o crea otro.", "Canvas did not accept the token. Check it is complete or make a new one.");
+    case CV_NOT_FOUND: return T("Esa tarea no existe para tu cuenta. Revisa el enlace.", "That assignment does not exist for your account. Check the link.");
+    case CV_NO_NET: return T("No hubo respuesta. ¿Hay internet?", "No answer. Is the internet on?");
+    case CV_NOT_CANVAS: return T("Esa dirección no respondió como Canvas. Revísala.", "That address did not answer like Canvas. Check it.");
+    case CV_SERVER: return T("Canvas tuvo un problema. Vuelvo a intentar en un rato.", "Canvas had a problem. Trying again in a while.");
+    default: return T("Canvas respondió algo raro. Vuelvo a intentar en un rato.", "Canvas answered something odd. Trying again in a while.");
+    }
+}
+static void start_job(void) {
+    if (job.type || !nq) return;
+    job = queue[0]; memmove(queue, queue + 1, sizeof(Job) * (size_t)--nq);
+    char url[900];
+    if (job.type == JOB_ICAL) {
+        str_copy(url, M.s.ical_url, sizeof url);
+        if (!strncmp(url, "webcal://", 9)) { memmove(url + 8, url + 9, strlen(url + 9) + 1); memcpy(url, "https://", 8); }
+        job_http = plat_http_get(url, 0);
+    } else {
+        if (!canvas_ready()) { job.type = JOB_NONE; return; }
+        Task *t = task_find(&M, job.task);
+        if (job.type == JOB_SELF) canvas_url_self(canvas_base_url, url, sizeof url);
+        else if (job.type == JOB_PLANNER) canvas_url_planner(canvas_base_url, plat_now(), url, sizeof url);
+        else if (job.type == JOB_SUB && t && t->canvas_assignment) canvas_url_submission(canvas_base_url, t->canvas_course, t->canvas_assignment, url, sizeof url);
+        else if (job.type == JOB_LOOKUP && t) {
+            i64 c, item; int kind = canvas_parse_link(t->path, &c, &item);
+            canvas_url_lookup(canvas_base_url, kind, c, item, url, sizeof url);
+        } else { job.type = JOB_NONE; return; }
+        job_http = plat_http_get(url, M.s.canvas_token);
+    }
+    if (!job_http) { job.type = JOB_NONE; }
+}
+static void finish_job(HttpResp *r) {
+    i64 now = plat_now();
+    Task *t = task_find(&M, job.task);
+    int cv;
+    switch (job.type) {
+    case JOB_SELF: {
+        char name[80] = "";
+        cv = canvas_read_self(r->status, r->body, name, sizeof name);
+        canvas_ok = cv == CV_DONE;
+        if (canvas_ok) { snprintf(canvas_msg, sizeof canvas_msg, T("Conectado como %s.", "Connected as %s."), name); enqueue(JOB_PLANNER, 0); }
+        else str_copy(canvas_msg, cv_words(cv), sizeof canvas_msg);
+        break;
+    }
+    case JOB_PLANNER: {
+        int n = 0;
+        cv = canvas_read_planner(&M, r->status, r->body, now, &n);
+        if (n) changed();
+        if (cv != CV_DONE) { canvas_ok = false; str_copy(canvas_msg, cv_words(cv), sizeof canvas_msg); }
+        else canvas_ok = true;
+        break;
+    }
+    case JOB_SUB:
+        cv = canvas_read_submission(r->status, r->body);
+        if (t) {
+            remember(t->id, cv);
+            if (cv == CV_DONE) { task_finish(&M, t, HOW_CANVAS, now); changed(); }
+        }
+        if (cv == CV_BAD_TOKEN) { canvas_ok = false; str_copy(canvas_msg, cv_words(cv), sizeof canvas_msg); }
+        break;
+    case JOB_LOOKUP: {
+        i64 a = 0;
+        cv = canvas_read_lookup(r->status, r->body, &a);
+        if (t) {
+            if (cv == CV_DONE && a) { t->canvas_assignment = a; t->path[0] = 0; changed(); enqueue(JOB_SUB, t->id); }
+            else remember(t->id, cv == CV_DONE ? CV_NOT_FOUND : cv);
+        }
+        break;
+    }
+    case JOB_ICAL: {
+        int n = r->status == 200 ? ical_events(r->body, now - 3600, now + 14 * 86400, cal, 80) : -1;
+        if (r->status == 0) str_copy(ical_msg, T("No hubo respuesta. ¿Hay internet?", "No answer. Is the internet on?"), sizeof ical_msg);
+        else if (n < 0) str_copy(ical_msg, T("Ese enlace no es un calendario. Usa la dirección secreta en formato iCal.", "That link is not a calendar. Use the secret address in iCal format."), sizeof ical_msg);
+        else snprintf(ical_msg, sizeof ical_msg, T("Funciona: %d eventos en las próximas dos semanas.", "It works: %d events in the next two weeks."), n);
+        ncal = n < 0 ? -1 : n; cal_at = plat_ticks();
+        break;
+    }
+    }
+    free(r->body);
+    job.type = JOB_NONE; job_http = 0;
+}
+
+// ---- checks of your own files ----------------------------------------------------------
+static bool check_local(Task *t, i64 now) {
+    if (t->state != ST_PENDING || !t->path[0]) return false;
+    bool dir; i64 mt, sz;
+    if (t->free == FREE_FILE) {
+        bool ok = plat_stat(t->path, &dir, &mt, &sz);
+        if (file_done(t->created, ok && !dir, mt, sz)) { task_finish(&M, t, HOW_FILE, now); return true; }
+    } else if (t->free == FREE_COMMIT) {
+        char dotgit[PATH_MAX_NM + 8], logp[PATH_MAX_NM + 40];
+        snprintf(dotgit, sizeof dotgit, "%s/.git", t->path);
+        if (!plat_stat(dotgit, &dir, &mt, &sz)) return false;
+        char *txt = dir ? 0 : plat_read_file(dotgit, 0);
+        bool ok = git_log_path(t->path, !dir, txt, logp, sizeof logp);
+        free(txt);
+        if (!ok || !plat_stat(logp, &dir, &mt, &sz) || mt <= t->created) return false;
+        char *log = plat_read_file(logp, 0);
+        bool done = gitlog_commit_after(log, t->created);
+        free(log);
+        if (done) { task_finish(&M, t, HOW_COMMIT, now); return true; }
+    }
+    return false;
+}
+
+// ---- the cat on covered windows ------------------------------------------------------------
+int app_who(void) { return M.s.who; }
+static void cat_set_anim(Cat *k, int anim, uint32_t now) {
+    k->anim = anim; k->frame = 0;
+    k->next = now + spr_anim(M.s.who, anim)->ms[0];
+}
+void cat_start(Cat *k, uint32_t now) { memset(k, 0, sizeof *k); k->started = true; k->since = now; cat_set_anim(k, AN_LLEGAR, now); }
+void cat_poke(Cat *k, uint32_t now) {
+    if (k->leaving || k->anim == AN_LLEGAR) return;
+    k->since = now;
+    if (k->anim != AN_MOLESTO) cat_set_anim(k, AN_MOLESTO, now);
+}
+void cat_leave(Cat *k, uint32_t now) { if (!k->leaving) { k->leaving = true; cat_set_anim(k, AN_IRSE, now); } }
+bool cat_step(Cat *k, uint32_t now) {
+    if (k->gone) return false;
+    bool moved = false;
+    while ((int32_t)(now - k->next) >= 0) {
+        const SprSet *s = spr_anim(M.s.who, k->anim);
+        moved = true;
+        if (k->frame + 1 < s->n) { k->frame++; k->next += s->ms[k->frame]; continue; }
+        // the end of a one-time animation
+        if (k->anim == AN_IRSE) { k->gone = true; return true; }
+        if (k->anim == AN_LLEGAR || k->anim == AN_MOLESTO) { cat_set_anim(k, AN_ECHADO, now); continue; }
+        if (k->anim == AN_ECHADO && now - k->since > 90000) { cat_set_anim(k, AN_DORMIDO, now); continue; }
+        k->frame = 0; k->next += s->ms[0];
+        if ((int32_t)(now - k->next) > 2000) k->next = now + s->ms[0];   // after sleep, do not race to catch up
+    }
+    return moved;
+}
+void cat_draw(Canvas *c, const Cat *k) {
+    clear(c, 0);
+    if (k->gone) return;
+    const SprSet *s = spr_anim(M.s.who, k->anim);
+    spr_draw(c, s, k->frame, (CAT_W - s->w) / 2, CAT_EDGE - s->ay, false);
+}
+
+bool app_blocking(void) { return should_block(&M, plat_now()); }
+bool app_blocks(const char *id) {
+    const char *me = plat_self_id();
+    if (me && !strcmp(id, me)) return false;
+    for (int i = 0; i < M.s.apps; i++) {
+        const char *a = M.s.app[i].id, *b = id;
+        while (*a && *b && (*a | 32) == (*b | 32)) a++, b++;
+        if (!*a && !*b) return true;
+    }
+    return false;
+}
+
+static int screen;
+enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA };
+static void go(int s);
+static int open_task;
+void app_poked(void) { if (screen != S_TASK && screen != S_NEW && screen != S_EXIT) go(S_HOME); plat_show_main(); }
+
+void app_card(Canvas *c) {
+    clear(c, 0);
+    Canvas *keep = ui.c; ui.c = c; int ks = ui.scroll; ui.scroll = 0;
+    rect(c, 1, 1, CARD_W - 2, CARD_H - 2, CREAM);
+    frame(c, 0, 0, CARD_W, CARD_H, INK);
+    i64 now = plat_now();
+    int n = pending_now(&M, now);
+    text(c, T("Ahora no.", "Not now."), 10, 9, ACCENT);
+    char b[160];
+    snprintf(b, sizeof b, n == 1 ? T("Te falta 1 pendiente:", "You have 1 thing left:") : T("Te faltan %d pendientes:", "You have %d things left:"), n);
+    text(c, b, 10, 24, INK);
+    int y = 38, shown = 0;
+    for (int i = 0; i < M.n && shown < 2; i++) if (task_counts(&M, &M.t[i], now)) {
+        char f[200]; snprintf(f, sizeof f, "· %s", M.t[i].title);
+        text(c, text_fit(f, CARD_W - 20, b, sizeof b), 10, y, INK); y += 12; shown++;
+    }
+    if (n > 2) { snprintf(b, sizeof b, T("y %d más", "and %d more"), n - 2); text(c, b, 16, y, MUTED); }
+    text(c, T("Clic para abrir Not Meow", "Click to open Not Meow"), 10, CARD_H - 16, MUTED);
+    ui.c = keep; ui.scroll = ks;
+}
+
+// ---- screens -------------------------------------------------------------------------
+static int content_h;              // how tall the screen was, for scrolling
+static char msg[200]; static uint32_t msg_until;
+static void say(const char *s) { str_copy(msg, s, sizeof msg); msg_until = plat_ticks() + 5000; }
+
+// new task form
+static struct { char title[TITLE_MAX]; int kind, free, minutes, day, witness, wait; char clock[8]; char path[PATH_MAX_NM]; char link[URL_MAX]; } nt;
+// settings form
+static char f_start[8], f_end[8];
+// witness setup
+static struct { char name[48], secret[40], test[16]; int stage; bool tested; } wz;
+static AppRef running[64]; static int nrunning;
+static char code_in[16]; static int confirm_delete; static uint32_t exit_since; static bool exit_then_quit;
+static bool luna_pending;
+
+static void go(int s) {
+    screen = s; ui.scroll = 0; ui.focus = ui.focus_next = 0; confirm_delete = 0;
+    if (s == S_NEW) {
+        memset(&nt, 0, sizeof nt); nt.kind = KIND_DELIVER; nt.free = FREE_FILE; nt.minutes = 25; nt.wait = 30; nt.day = 1;
+        strcpy(nt.clock, "23:59");
+    }
+    if (s == S_SETTINGS) { fmt_clock(M.s.day_start, f_start); fmt_clock(M.s.day_end, f_end); }
+    if (s == S_APPS) nrunning = plat_running_apps(running, 64);
+    if (s == S_WITNESS) memset(&wz, 0, sizeof wz);
+    if (s == S_CAL && M.s.ical_url[0] && (ncal < 0 || plat_ticks() - cal_at > 600000)) { ncal = -1; ical_msg[0] = 0; enqueue(JOB_ICAL, 0); }
+    if (s == S_EXIT) exit_since = plat_ticks();
+    if (s == S_TASK) code_in[0] = 0;
+}
+
+static const SprSet *icon_for(const Task *t) {
+    static const int ic[] = { IC_TIMER, IC_ARCHIVO, IC_ESCUELA, IC_COMMIT, IC_TESTIGO };
+    return spr_icon(t->state == ST_DONE ? IC_LISTO : ic[t->free]);
+}
+static void draw_icon(const SprSet *s, int x, int y) { spr_draw(ui.c, s, 0, x, y - ui.scroll, false); }
+static const char *free_name(int f) {
+    switch (f) {
+    case FREE_TIMER: return T("Timer", "Timer");
+    case FREE_FILE: return T("Archivo", "File");
+    case FREE_CANVAS: return "Canvas";
+    case FREE_COMMIT: return "Commit";
+    default: return T("Testigo", "Witness");
+    }
+}
+static void back_button(void) { if (button(8, 8, 50, 16, T("< Volver", "< Back"), B_QUIET) || ui.in->key == KEY_ESC) go(S_HOME); }
+static void title_bar(const char *s) { back_button(); text(ui.c, s, 66, 13, INK); hline(ui.c, 8, 30, APP_W - 16, SHADOW); }
+
+static void home(i64 now) {
+    // the cat and how things stand
+    bool block = should_block(&M, now), hours = in_hours(&M.s, now);
+    int n = pending_now(&M, now);
+    int emo = !hours ? EMO_SUENO : block ? EMO_MOLESTO : n ? EMO_NEUTRAL : EMO_CONTENTO;
+    const SprSet *cat = spr_sit(M.s.who, emo);
+    spr_draw(ui.c, cat, 0, 12, 46 - cat->h, false);
+    text(ui.c, "Not Meow", 52, 12, INK);
+    char b[200];
+    if (M.s.streak) {
+        draw_icon(spr_icon(IC_HUELLA), 52, 26);
+        snprintf(b, sizeof b, M.s.streak == 1 ? T("1 día seguido", "1 day in a row") : T("%d días seguidos", "%d days in a row"), M.s.streak);
+        text(ui.c, b, 70, 27, MUTED);
+    }
+    if (button(APP_W - 70, 8, 62, 16, T("Ajustes", "Settings"), B_PLAIN)) go(S_SETTINGS);
+    const char *state;
+    if (!M.s.apps) state = T("Primero elige qué apps tapa el gato.", "First choose which apps the cat covers.");
+    else if (now < M.s.pause_until) { char t2[8]; When w = when_of(M.s.pause_until); fmt_clock(w.h * 60 + w.mi, t2); snprintf(b, sizeof b, T("Saliste por emergencia. El gato vuelve a las %s.", "You used the emergency exit. The cat is back at %s."), t2); state = b; }
+    else if (!hours) state = T("Fuera de tu horario. El gato duerme.", "Outside your hours. The cat is asleep.");
+    else if (block) state = n == 1 ? T("El gato está echado en tus apps hasta que acabes esto.", "The cat is lying on your apps until you finish this.") : T("El gato está echado en tus apps hasta que acabes esto.", "The cat is lying on your apps until you finish these.");
+    else if (M.n) state = T("Nada pendiente por ahora. Tus apps están libres.", "Nothing due right now. Your apps are free.");
+    else state = T("Agrega lo que tienes que hacer y el gato se encarga.", "Add what you have to do and the cat takes care of the rest.");
+    text_wrap(ui.c, state, 12, 54, APP_W - 24, INK, 2);
+    if (!M.s.apps && button(12, 80, 130, 18, T("Elegir apps", "Choose apps"), B_MAIN)) go(S_APPS);
+
+    // the list: what counts now first, then the rest by due date, finished last
+    int order[TASKS_MAX], k = 0;
+    for (int pass = 0; pass < 3; pass++) {
+        int start = k;
+        for (int i = 0; i < M.n; i++) {
+            Task *t = &M.t[i];
+            int p = task_counts(&M, t, now) ? 0 : t->state == ST_PENDING ? 1 : 2;
+            if (p == pass) order[k++] = i;
+        }
+        for (int a = start; a < k; a++) for (int z = a + 1; z < k; z++) if (M.t[order[z]].due < M.t[order[a]].due) { int x = order[a]; order[a] = order[z]; order[z] = x; }
+    }
+    int top = M.s.apps ? 84 : 106, y = top + 4;
+    Canvas *c = ui.c;
+    ui.scroll = 0;
+    // a simple clipped list
+    static int list_scroll;
+    int list_h = APP_H - 34 - top;
+    int total = k * 30;
+    if (hit(0, top, APP_W, list_h)) list_scroll -= ui.in->wheel * 30;
+    if (list_scroll > total - list_h) list_scroll = total - list_h;
+    if (list_scroll < 0) list_scroll = 0;
+    if (!k) text_wrap(c, T("Aún no tienes tareas. Las de Canvas llegan solas cuando conectes tu cuenta en Ajustes.", "No tasks yet. Canvas assignments arrive by themselves once you connect your account in Settings."), 12, y + 6, APP_W - 24, MUTED, 3);
+    for (int j = 0; j < k; j++) {
+        Task *t = &M.t[order[j]];
+        int ry = y + j * 30 - list_scroll;
+        if (ry + 28 < top || ry > top + list_h) continue;
+        bool over = ui.in->mx >= 8 && ui.in->mx < APP_W - 8 && ui.in->my >= ry && ui.in->my < ry + 27 && ui.in->my >= top && ui.in->my < top + list_h;
+        bool counts = task_counts(&M, t, now);
+        u32 bg = t->state != ST_PENDING ? PAPER : over ? 0xFFFFFFFFu : CREAM;
+        rect(c, 9, ry + 1, APP_W - 18, 25, bg);
+        frame(c, 8, ry, APP_W - 16, 27, t->state == ST_PENDING ? INK : SHADOW);
+        if (counts) rect(c, 9, ry + 1, 3, 25, ACCENT);
+        const SprSet *ic = icon_for(t);
+        spr_draw(c, ic, 0, 18, ry + (27 - ic->h) / 2, false);
+        char tb[200];
+        text(c, text_fit(t->title[0] ? t->title : T("(sin título)", "(untitled)"), APP_W - 70, tb, sizeof tb), 38, ry + 5, t->state == ST_PENDING ? INK : MUTED);
+        char when[64], sub[160];
+        if (t->state == ST_DONE) snprintf(sub, sizeof sub, "%s", T("Listo", "Done"));
+        else if (t->state == ST_GAVE_UP) snprintf(sub, sizeof sub, "%s", T("No se hizo", "Not done"));
+        else if (t->kind == KIND_TIME) {
+            if (t->timer_started) { int left = (int)(t->timer_started + t->minutes * 60 - now); snprintf(sub, sizeof sub, T("Timer: faltan %d:%02d", "Timer: %d:%02d left"), left / 60, left % 60); }
+            else { fmt_day(t->due, now, when, sizeof when); snprintf(sub, sizeof sub, T("%d min de enfoque · %s", "%d min of focus · %s"), t->minutes, when); }
+        } else {
+            fmt_when(t->due, now, when, sizeof when);
+            snprintf(sub, sizeof sub, "%s %s · %s", t->due < now ? T("Atrasada,", "Late,") : T("Entrega", "Due"), when, free_name(t->free));
+        }
+        text(c, text_fit(sub, APP_W - 70, tb, sizeof tb), 38, ry + 15, t->due < now && t->state == ST_PENDING ? ACCENT : MUTED);
+        if (over) ui.hand = true;
+        if (over && ui.in->pressed) { open_task = t->id; go(S_TASK); }
+    }
+    // keep the list inside its box
+    rect(c, 0, top - 4, APP_W, 4, PAPER);
+    hline(c, 8, top - 1, APP_W - 16, SHADOW);
+    rect(c, 0, APP_H - 34, APP_W, 34, PAPER);
+    hline(c, 8, APP_H - 34, APP_W - 16, SHADOW);
+    if (button(8, APP_H - 26, 120, 18, T("+ Nueva tarea", "+ New task"), B_MAIN)) go(S_NEW);
+    if (block && link_text(APP_W - 8 - text_w(T("Salida de emergencia", "Emergency exit")), APP_H - 21, T("Salida de emergencia", "Emergency exit"))) { exit_then_quit = false; go(S_EXIT); }
+}
+
+static void task_screen(i64 now) {
+    Task *t = task_find(&M, open_task);
+    if (!t) { go(S_HOME); return; }
+    title_bar(t->kind == KIND_TIME ? T("Bloque de enfoque", "Focus block") : T("Entrega", "Delivery"));
+    char b[400], w[64];
+    int y = 40;
+    y += wrap(12, y, APP_W - 24, t->title, INK, 3) + 2;
+    if (t->kind == KIND_TIME) { fmt_day(t->due, now, w, sizeof w); snprintf(b, sizeof b, T("%d minutos · %s", "%d minutes · %s"), t->minutes, w); }
+    else { fmt_when(t->due, now, w, sizeof w); snprintf(b, sizeof b, T("Se entrega %s · te liberas con %s", "Due %s · you get free with %s"), w, free_name(t->free)); }
+    y += wrap(12, y, APP_W - 24, b, MUTED, 2) + 8;
+    if (t->state == ST_DONE) {
+        static const char *how_es[] = { "", "Terminó el timer.", "Guardaste el archivo.", "Canvas la marcó entregada.", "Hiciste el commit.", "Tu testigo te dio el código.", "Tu testigo no contestó a tiempo, así que el gato te dejó ir.", "Listo." };
+        static const char *how_en[] = { "", "The timer ran out.", "You saved the file.", "Canvas marked it handed in.", "You made the commit.", "Your witness gave you the code.", "Your witness did not answer in time, so the cat let you go.", "Done." };
+        draw_icon(spr_icon(IC_LISTO), 12, y);
+        wrap(30, y + 1, APP_W - 42, es() ? how_es[t->how] : how_en[t->how], GOOD, 3);
+        return;
+    }
+    if (t->state == ST_GAVE_UP) { wrap(12, y, APP_W - 24, T("Este no se hizo.", "This one did not get done."), MUTED, 2); return; }
+
+    switch (t->free) {
+    case FREE_TIMER:
+        if (!t->timer_started) {
+            y += wrap(12, y, APP_W - 24, T("Cuando empieces, el gato sigue echado hasta que termine el tiempo. Luego se va solo.", "Once you start, the cat stays until the time is up. Then it leaves by itself."), INK, 3) + 6;
+            snprintf(b, sizeof b, T("Empezar (%d min)", "Start (%d min)"), t->minutes);
+            if (button(12, y, 140, 20, b, B_MAIN)) { t->timer_started = now; changed(); }
+        } else {
+            int left = (int)(t->timer_started + t->minutes * 60 - now); if (left < 0) left = 0;
+            snprintf(b, sizeof b, "%d:%02d", left / 60, left % 60);
+            draw_icon(spr_icon(IC_TIMER), 12, y);
+            text(ui.c, b, 32, y + 3 - ui.scroll, INK);
+            y += 20;
+            y += wrap(12, y, APP_W - 24, T("Sigue así. El gato se va cuando llegue a cero.", "Keep going. The cat leaves when it reaches zero."), MUTED, 2) + 6;
+            if (button(12, y, 110, 18, T("Volver a empezar", "Start over"), B_PLAIN)) { t->timer_started = 0; changed(); }
+        }
+        break;
+    case FREE_FILE: case FREE_COMMIT: {
+        y += wrap(12, y, APP_W - 24, t->free == FREE_FILE ? T("Guarda este archivo con algo dentro y el gato se va solo:", "Save this file with something in it and the cat leaves by itself:")
+                                                           : T("Haz un commit en esta carpeta y el gato se va solo:", "Make a commit in this folder and the cat leaves by itself:"), INK, 3) + 2;
+        y += wrap(12, y, APP_W - 24, t->path, MUTED, 3) + 8;
+        if (button(12, y, 110, 18, T("Revisar ahora", "Check now"), B_PLAIN)) {
+            if (check_local(t, now)) changed();
+            else say(t->free == FREE_FILE ? T("Todavía no lo veo guardado después de crear la tarea.", "I do not see it saved since you made the task.")
+                                          : T("Todavía no veo un commit nuevo ahí.", "I do not see a new commit there yet."));
+        }
+        break;
+    }
+    case FREE_CANVAS: {
+        if (!canvas_ready()) {
+            y += wrap(12, y, APP_W - 24, T("Conecta tu Canvas en Ajustes para que pueda revisar esta entrega.", "Connect your Canvas in Settings so I can check this one."), INK, 3) + 6;
+            if (button(12, y, 110, 18, T("Ir a Ajustes", "Go to Settings"), B_PLAIN)) go(S_SETTINGS);
+            break;
+        }
+        y += wrap(12, y, APP_W - 24, T("Cuando la entregues en Canvas, el gato se va solo. Reviso cada pocos minutos.", "Once you hand it in on Canvas, the cat leaves by itself. I check every few minutes."), INK, 3) + 4;
+        Seen *s = seen_of(t->id);
+        if (s) {
+            int ago = (int)((now - s->at) / 60);
+            char a2[64]; if (ago < 1) str_copy(a2, T("hace un momento", "just now"), sizeof a2); else snprintf(a2, sizeof a2, T("hace %d min", "%d min ago"), ago);
+            snprintf(b, sizeof b, "%s (%s)", cv_words(s->cv), a2);
+            y += wrap(12, y, APP_W - 24, b, s->cv == CV_NOT_YET ? MUTED : ACCENT, 3) + 4;
+        }
+        bool busy = (job.type == JOB_SUB || job.type == JOB_LOOKUP) && job.task == t->id;
+        if (button(12, y, 130, 18, busy ? T("Revisando...", "Checking...") : T("Ya la entregué", "I handed it in"), B_MAIN) && !busy)
+            enqueue(t->canvas_assignment ? JOB_SUB : JOB_LOOKUP, t->id);
+        if (t->canvas_assignment && button(150, y, 110, 18, T("Abrir en Canvas", "Open in Canvas"), B_PLAIN)) {
+            char u[600]; snprintf(u, sizeof u, "%s/courses/%lld/assignments/%lld", canvas_base_url, (long long)t->canvas_course, (long long)t->canvas_assignment);
+            plat_open_url(u);
+        }
+        break;
+    }
+    case FREE_WITNESS: {
+        const char *who = t->witness < M.s.witnesses ? M.s.witness[t->witness].name : "?";
+        if (!t->witness_asked) {
+            snprintf(b, sizeof b, T("Cuando acabes, pídele a %s el código de 6 dígitos de su app. Si no contesta en %d min, el gato te deja ir.", "When you finish, ask %s for the 6-digit code in their app. If they do not answer in %d min, the cat lets you go."), who, t->witness_wait);
+            y += wrap(12, y, APP_W - 24, b, INK, 4) + 6;
+            str_copy(b, T("Ya le pedí el código", "I asked for the code"), sizeof b);
+            if (button(12, y, 150, 18, b, B_MAIN)) { t->witness_asked = now; changed(); }
+        } else {
+            When wh = when_of(t->witness_asked + t->witness_wait * 60); char clk[8]; fmt_clock(wh.h * 60 + wh.mi, clk);
+            snprintf(b, sizeof b, T("Escribe el código que te dé %s. Si no contesta, el gato te deja ir a las %s.", "Type the code %s gives you. If they do not answer, the cat lets you go at %s."), who, clk);
+            y += wrap(12, y, APP_W - 24, b, INK, 3) + 4;
+            bool enter = field(1, 12, y, 90, code_in, sizeof code_in, "123 456", false);
+            if (button(110, y, 80, 16, T("Comprobar", "Check"), B_MAIN) || enter) {
+                if (t->witness < M.s.witnesses && totp_check(M.s.witness[t->witness].secret, code_in, now)) { task_finish(&M, t, HOW_WITNESS, now); changed(); }
+                else { say(T("Ese código no es. Pídele uno nuevo.", "That is not the code. Ask for a new one.")); code_in[0] = 0; }
+            }
+        }
+        break;
+    }
+    }
+    // giving up on a task
+    int by = APP_H - 30;
+    bool fresh = now - t->created < 600;
+    const char *lab = confirm_delete == t->id ? (fresh ? T("Toca otra vez para borrar", "Tap again to delete") : T("Toca otra vez: cuenta como no hecha", "Tap again: counts as not done"))
+                                              : (fresh ? T("Borrar tarea", "Delete task") : T("Rendirme con esta", "Give up on this one"));
+    if (confirm_delete == t->id ? button(12, by, 200, 18, lab, B_DANGER) : link_text(12, by + 5, lab)) {
+        if (confirm_delete != t->id) confirm_delete = t->id;
+        else { if (fresh) task_remove(&M, t->id); else task_give_up(&M, t, now); changed(); go(S_HOME); }
+    }
+}
+
+static i64 nt_due(i64 now) {
+    i64 base = day_start_of(now) + (i64)nt.day * 86400 + 43200;     // noon of that day, safe from DST
+    When w = when_of(base);
+    int mins = parse_hhmm(nt.clock); if (mins < 0) mins = 23 * 60 + 59;
+    if (mins >= 1440) mins = 1439;
+    return time_of(w.y, w.mo, w.d, mins / 60, mins % 60, 0);
+}
+enum { P_FILE = 1, P_REPO, P_APP };
+static void new_screen(i64 now) {
+    title_bar(T("Nueva tarea", "New task"));
+    int y = 40;
+    label(12, y, T("Qué tienes que hacer", "What you have to do"), MUTED); y += 12;
+    field(10, 12, y, APP_W - 24, nt.title, sizeof nt.title, T("Ensayo de historia", "History essay"), false); y += 22;
+    const char *kinds[] = { T("Bloque de tiempo", "Time block"), T("Entrega", "Delivery") };
+    int kind = nt.kind == KIND_TIME ? 0 : 1;
+    if (chips(12, y, kinds, 2, &kind)) nt.kind = kind ? KIND_DELIVER : KIND_TIME;
+    if (M.s.ical_url[0] && link_text(APP_W - 12 - text_w(T("Del calendario", "From calendar")), y + 3, T("Del calendario", "From calendar"))) { go(S_CAL); return; }
+    y += 22;
+    char b[160];
+    if (nt.kind == KIND_TIME) {
+        label(12, y, T("Cuánto tiempo", "How long"), MUTED); label(160, y, T("Qué día", "Which day"), MUTED); y += 12;
+        snprintf(b, sizeof b, "%d min", nt.minutes);
+        stepper(12, y, 130, b, &nt.minutes, 5, 240, 5);
+        const char *days[] = { T("Hoy", "Today"), T("Mañana", "Tomorrow") };
+        int d = nt.day > 1 ? 1 : nt.day; if (chips(160, y, days, 2, &d)) nt.day = d;
+        nt.day = d;
+        y += 26;
+        wrap(12, y, APP_W - 24, T("Te liberas con el timer: cuando termines los minutos, el gato se va.", "You get free with the timer: once the minutes are up, the cat leaves."), MUTED, 3);
+    } else {
+        label(12, y, T("Día de entrega", "Due day"), MUTED); label(190, y, T("Hora", "Time"), MUTED); y += 12;
+        char d[48]; fmt_day(day_start_of(now) + (i64)nt.day * 86400 + 43200, now, d, sizeof d);
+        stepper(12, y, 170, d, &nt.day, 0, 120, 1);
+        field(11, 190, y, 60, nt.clock, sizeof nt.clock, "23:59", false);
+        y += 24;
+        label(12, y, T("Cómo te liberas", "How you get free"), MUTED); y += 12;
+        const char *frees[] = { T("Archivo", "File"), "Canvas", "Commit", T("Testigo", "Witness") };
+        int f = nt.free - 1; if (f < 0) f = 0;
+        if (chips(12, y, frees, 4, &f)) nt.path[0] = 0;
+        nt.free = f + 1;
+        y += 22;
+        if (nt.free == FREE_FILE || nt.free == FREE_COMMIT) {
+            char pb[300];
+            text(ui.c, nt.path[0] ? text_fit(nt.path, APP_W - 110, pb, sizeof pb) : (nt.free == FREE_FILE ? T("Ningún archivo todavía", "No file yet") : T("Ninguna carpeta todavía", "No folder yet")), 12, y + 5 - ui.scroll, nt.path[0] ? INK : MUTED);
+            if (button(APP_W - 92, y, 80, 16, T("Elegir...", "Choose..."), B_PLAIN)) plat_choose_path(nt.free == FREE_FILE ? P_FILE : P_REPO, nt.free == FREE_COMMIT);
+            y += 22;
+            wrap(12, y, APP_W - 24, nt.free == FREE_FILE ? T("Elige el archivo en el que vas a trabajar. Cuenta en cuanto lo guardes después de crear esta tarea.", "Pick the file you will work on. It counts once you save it after making this task.")
+                                                         : T("La carpeta del repositorio. Cuenta cualquier commit nuevo.", "The repository folder. Any new commit counts."), MUTED, 3);
+        } else if (nt.free == FREE_CANVAS) {
+            field(12, 12, y, APP_W - 24, nt.link, sizeof nt.link, T("Pega el enlace de la tarea en Canvas", "Paste the assignment link from Canvas"), false);
+            y += 22;
+            wrap(12, y, APP_W - 24, canvas_ready() ? T("Las tareas de tus cursos ya llegan solas; usa esto solo si falta alguna.", "Your course assignments already arrive by themselves; use this only if one is missing.")
+                                                   : T("Primero conecta tu Canvas en Ajustes.", "First connect your Canvas in Settings."), MUTED, 3);
+        } else {
+            if (!M.s.witnesses) {
+                wrap(12, y, APP_W - 24, T("Todavía no tienes testigos. Agrega uno en Ajustes: alguien que te dé un código cuando acabes.", "You have no witnesses yet. Add one in Settings: someone who gives you a code when you finish."), MUTED, 3);
+                if (button(12, y + 40, 110, 18, T("Ir a Ajustes", "Go to Settings"), B_PLAIN)) go(S_SETTINGS);
+            } else {
+                if (nt.witness >= M.s.witnesses) nt.witness = 0;
+                stepper(12, y, 170, M.s.witness[nt.witness].name, &nt.witness, 0, M.s.witnesses - 1, 1);
+                y += 22;
+                label(12, y, T("Si no contesta, el gato te deja ir tras", "If they do not answer, the cat lets you go after"), MUTED); y += 12;
+                snprintf(b, sizeof b, "%d min", nt.wait);
+                stepper(12, y, 130, b, &nt.wait, 10, 180, 10);
+            }
+        }
+    }
+    if (button(12, APP_H - 30, 120, 20, T("Guardar", "Save"), B_MAIN)) {
+        const char *err = 0;
+        i64 c = 0, item = 0; int lk = CL_NONE;
+        if (!nt.title[0]) err = T("Ponle un nombre.", "Give it a name.");
+        else if (nt.kind == KIND_DELIVER && parse_hhmm(nt.clock) < 0) err = T("La hora no se entiende. Usa algo como 23:59.", "I cannot read that time. Use something like 23:59.");
+        else if (nt.kind == KIND_DELIVER && (nt.free == FREE_FILE || nt.free == FREE_COMMIT) && !nt.path[0]) err = nt.free == FREE_FILE ? T("Elige el archivo.", "Choose the file.") : T("Elige la carpeta.", "Choose the folder.");
+        else if (nt.kind == KIND_DELIVER && nt.free == FREE_CANVAS && (lk = canvas_parse_link(nt.link, &c, &item)) == CL_NONE) err = T("Ese enlace no es de una tarea de Canvas.", "That link is not a Canvas assignment.");
+        else if (nt.kind == KIND_DELIVER && nt.free == FREE_WITNESS && !M.s.witnesses) err = T("Agrega un testigo primero.", "Add a witness first.");
+        else if (nt.kind == KIND_DELIVER && nt_due(now) < now) err = T("Esa hora ya pasó.", "That time has already passed.");
+        if (err) say(err);
+        else {
+            Task *t = task_add(&M);
+            if (!t) { say(T("Ya tienes demasiadas tareas.", "You have too many tasks.")); return; }
+            str_copy(t->title, nt.title, sizeof t->title);
+            t->kind = nt.kind; t->created = now;
+            if (nt.kind == KIND_TIME) { t->free = FREE_TIMER; t->minutes = nt.minutes; t->due = day_start_of(now) + (i64)nt.day * 86400 + 43200; }
+            else {
+                t->free = nt.free; t->due = nt_due(now);
+                str_copy(t->path, nt.path, sizeof t->path);
+                t->witness = nt.witness; t->witness_wait = nt.wait;
+                if (nt.free == FREE_CANVAS) {
+                    t->canvas_course = c;
+                    if (lk == CL_ASSIGNMENT) t->canvas_assignment = item;
+                    else { str_copy(t->path, nt.link, sizeof t->path); enqueue(JOB_LOOKUP, t->id); }
+                    snprintf(t->source, sizeof t->source, "canvas:%lld:%lld", (long long)c, (long long)(lk == CL_ASSIGNMENT ? item : -item));
+                    if (lk == CL_ASSIGNMENT) enqueue(JOB_SUB, t->id);
+                }
+            }
+            changed(); go(S_HOME);
+        }
+    }
+}
+
+static void cal_screen(i64 now) {
+    title_bar(T("Del calendario", "From calendar"));
+    int y = 40;
+    if (ncal < 0) { wrap(12, y, APP_W - 24, ical_msg[0] ? ical_msg : T("Leyendo tu calendario...", "Reading your calendar..."), MUTED, 4); return; }
+    if (!ncal) { wrap(12, y, APP_W - 24, T("No hay nada en las próximas dos semanas.", "Nothing in the next two weeks."), MUTED, 3); return; }
+    if (hit(0, 36, APP_W, APP_H - 36)) ui.scroll -= ui.in->wheel * 26;
+    if (ui.scroll > ncal * 26 - (APP_H - 80)) ui.scroll = ncal * 26 - (APP_H - 80);
+    if (ui.scroll < 0) ui.scroll = 0;
+    y += wrap(12, y, APP_W - 24, T("Elige uno para hacerlo tarea:", "Pick one to make it a task:"), MUTED, 2);
+    for (int i = 0; i < ncal; i++) {
+        char w[64], b[200], tb[200];
+        fmt_when(cal[i].start, now, w, sizeof w);
+        if (cal[i].allday) { char *sp = strrchr(w, ' '); if (sp) *sp = 0; }
+        snprintf(b, sizeof b, "%s", cal[i].title);
+        int ry = y + i * 26;
+        if (ry - ui.scroll < 36) continue;
+        bool over = hit(8, ry, APP_W - 16, 24);
+        if (over) ui.hand = true;
+        rect(ui.c, 9, ry + 1 - ui.scroll, APP_W - 18, 22, over ? 0xFFFFFFFFu : CREAM);
+        frame(ui.c, 8, ry - ui.scroll, APP_W - 16, 24, INK);
+        text(ui.c, text_fit(b, APP_W - 30, tb, sizeof tb), 14, ry + 3 - ui.scroll, INK);
+        text(ui.c, w, 14, ry + 13 - ui.scroll, MUTED);
+        if (over && ui.in->pressed) {
+            go(S_NEW);
+            str_copy(nt.title, cal[i].title, sizeof nt.title);
+            i64 due = ical_due(&cal[i]);
+            nt.day = days_apart(now, due);
+            if (nt.day < 0) nt.day = 0;
+            When wd = when_of(due); fmt_clock(wd.h * 60 + wd.mi, nt.clock);
+            return;
+        }
+    }
+    rect(ui.c, 0, 0, APP_W, 36, PAPER);
+    int s = ui.scroll; ui.scroll = 0; title_bar(T("Del calendario", "From calendar")); ui.scroll = s;
+}
+
+static void settings_screen(i64 now) {
+    bool locked = should_block(&M, now);
+    if (hit(0, 32, APP_W, APP_H)) ui.scroll -= ui.in->wheel * 30;
+    if (ui.scroll > content_h - APP_H + 20) ui.scroll = content_h - APP_H + 20;
+    if (ui.scroll < 0) ui.scroll = 0;
+    int y = 40;
+    char b[300];
+    // the cat
+    label(12, y, T("Tu gato", "Your cat"), MUTED); y += 12;
+    int cats = M.s.luna ? 4 : 3;
+    for (int i = 0; i < cats; i++) {
+        const SprSet *s = spr_sit(i, i == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
+        int x = 12 + i * 52;
+        if (i == M.s.who) { rect(ui.c, x, y - ui.scroll, 48, 44, CREAM); frame(ui.c, x, y - ui.scroll, 48, 44, ACCENT); }
+        spr_draw(ui.c, s, 0, x + (48 - s->w) / 2, y + 42 - s->h - ui.scroll, false);
+        if (hit(x, y, 48, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = i; changed(); } }
+    }
+    y += 48;
+    static const char *names[] = { "Misifus", "Triki", "Dami", "Luna" };
+    for (int i = 0; i < cats; i++) label(12 + i * 52 + (48 - text_w(names[i])) / 2, y, names[i], i == M.s.who ? INK : MUTED);
+    y += 18;
+    // hours
+    label(12, y, T("Horario del gato", "The cat's hours"), MUTED); y += 12;
+    label(12, y + 4, T("de", "from"), INK);
+    if (!locked) {
+        field(20, 30, y, 50, f_start, sizeof f_start, "8:00", false);
+        label(88, y + 4, T("a", "to"), INK);
+        field(21, 100, y, 50, f_end, sizeof f_end, "21:30", false);
+        int a = parse_hhmm(f_start), z = parse_hhmm(f_end);
+        if (a >= 0 && z >= 0 && (a != M.s.day_start || z != M.s.day_end)) { M.s.day_start = a; M.s.day_end = z >= 1440 ? 1439 : z; changed(); }
+    } else { char s1[8], s2[8]; fmt_clock(M.s.day_start, s1); fmt_clock(M.s.day_end, s2); snprintf(b, sizeof b, T("%s a %s", "%s to %s"), s1, s2); label(30, y + 4, b, INK); }
+    y += 22;
+    label(12, y, T("Las entregas empiezan a contar antes", "Deliveries start counting before"), MUTED); y += 12;
+    snprintf(b, sizeof b, M.s.lead_days == 1 ? T("1 día antes", "1 day before") : M.s.lead_days ? T("%d días antes", "%d days before") : T("el mismo día", "the same day"), M.s.lead_days);
+    int ld = M.s.lead_days;
+    if (stepper(12, y, 170, b, &ld, locked ? M.s.lead_days : 0, 7, 1)) { M.s.lead_days = ld; changed(); }
+    y += 24;
+    if (locked) { y += wrap(12, y, APP_W - 24, T("Mientras el gato está echado no puedes quitar apps, testigos ni acortar el horario.", "While the cat is lying down you cannot remove apps or witnesses or shorten its hours."), ACCENT, 3) + 4; }
+    // apps
+    hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+    label(12, y, T("Apps que tapa el gato", "Apps the cat covers"), MUTED); y += 14;
+    if (!M.s.apps) { label(12, y, T("Ninguna todavía.", "None yet."), INK); y += 14; }
+    for (int i = 0; i < M.s.apps; i++) {
+        label(16, y, M.s.app[i].name[0] ? M.s.app[i].name : M.s.app[i].id, INK);
+        if (!locked && link_text(APP_W - 52, y, T("Quitar", "Remove"))) { memmove(&M.s.app[i], &M.s.app[i + 1], sizeof(AppRef) * (size_t)(M.s.apps - i - 1)); M.s.apps--; changed(); i--; }
+        y += 14;
+    }
+    if (button(12, y, 110, 18, T("Agregar apps", "Add apps"), B_PLAIN)) go(S_APPS);
+    y += 28;
+    // canvas
+    hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+    label(12, y, "Canvas", MUTED); y += 12;
+    field(30, 12, y, APP_W - 24, M.s.canvas_url, sizeof M.s.canvas_url, T("experiencia21.tec.mx", "school.instructure.com"), false); y += 20;
+    field(31, 12, y, APP_W - 24, M.s.canvas_token, sizeof M.s.canvas_token, T("Token de acceso", "Access token"), true); y += 20;
+    if (button(12, y, 70, 16, T("Probar", "Test"), B_PLAIN)) {
+        changed();
+        if (!canvas_ready()) str_copy(canvas_msg, T("Pon la dirección de tu Canvas y el token.", "Fill in your Canvas address and the token."), sizeof canvas_msg);
+        else { str_copy(canvas_msg, T("Probando...", "Testing..."), sizeof canvas_msg); enqueue(JOB_SELF, 0); }
+    }
+    if (toggle(92, y + 3, T("Traer mis tareas solas", "Bring my assignments in"), &M.s.canvas_import)) { changed(); if (M.s.canvas_import) enqueue(JOB_PLANNER, 0); }
+    y += 20;
+    if (canvas_msg[0]) y += wrap(12, y, APP_W - 24, canvas_msg, canvas_ok ? GOOD : ACCENT, 3) + 2;
+    y += wrap(12, y, APP_W - 24, T("El token se saca en Canvas: Cuenta, Configuración, Nuevo token de acceso. Solo se guarda en esta computadora.", "Get the token in Canvas: Account, Settings, New access token. It is only kept on this computer."), MUTED, 4) + 6;
+    // calendar
+    hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+    label(12, y, T("Calendario (enlace iCal)", "Calendar (iCal link)"), MUTED); y += 12;
+    field(40, 12, y, APP_W - 24, M.s.ical_url, sizeof M.s.ical_url, T("Dirección secreta en formato iCal", "Secret address in iCal format"), true); y += 20;
+    if (button(12, y, 70, 16, T("Probar", "Test"), B_PLAIN)) { changed(); if (M.s.ical_url[0]) { ncal = -1; str_copy(ical_msg, T("Probando...", "Testing..."), sizeof ical_msg); enqueue(JOB_ICAL, 0); } }
+    y += 20;
+    if (ical_msg[0]) y += wrap(12, y, APP_W - 24, ical_msg, ncal >= 0 ? GOOD : ACCENT, 3) + 2;
+    y += wrap(12, y, APP_W - 24, T("En Google Calendar: Configuración, tu calendario, Dirección secreta en formato iCal.", "In Google Calendar: Settings, your calendar, Secret address in iCal format."), MUTED, 3) + 6;
+    // witnesses
+    hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+    label(12, y, T("Testigos", "Witnesses"), MUTED); y += 14;
+    for (int i = 0; i < M.s.witnesses; i++) {
+        label(16, y, M.s.witness[i].name, INK);
+        bool used = false;
+        for (int k = 0; k < M.n; k++) if (M.t[k].state == ST_PENDING && M.t[k].free == FREE_WITNESS && M.t[k].witness == i) used = true;
+        if (!locked && !used && link_text(APP_W - 52, y, T("Quitar", "Remove"))) {
+            memmove(&M.s.witness[i], &M.s.witness[i + 1], sizeof(Witness) * (size_t)(M.s.witnesses - i - 1)); M.s.witnesses--;
+            for (int k = 0; k < M.n; k++) if (M.t[k].witness > i) M.t[k].witness--;
+            changed(); i--;
+        }
+        y += 14;
+    }
+    if (M.s.witnesses < WITNESS_MAX && button(12, y, 120, 18, T("Agregar testigo", "Add a witness"), B_PLAIN)) go(S_WITNESS);
+    y += 28;
+    // the rest
+    hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+    label(12, y, T("Idioma", "Language"), MUTED); y += 12;
+    const char *langs[] = { T("Automático", "Automatic"), "English", "Español" };
+    if (chips(12, y, langs, 3, &M.s.lang)) changed();
+    y += 22;
+    if (toggle(12, y, T("Abrir Not Meow al iniciar sesión", "Open Not Meow when I sign in"), &M.s.autostart)) { plat_autostart(M.s.autostart); changed(); }
+    y += 18;
+    snprintf(b, sizeof b, T("Tu mejor racha: %d días.", "Your best streak: %d days."), M.s.best_streak);
+    label(12, y, b, MUTED); y += 14;
+    label(12, y, T("Not Meow 0.1 · libre y gratis", "Not Meow 0.1 · free and open source"), MUTED); y += 20;
+    content_h = y;
+    rect(ui.c, 0, 0, APP_W, 36, PAPER);
+    int s = ui.scroll; ui.scroll = 0; title_bar(T("Ajustes", "Settings")); ui.scroll = s;
+}
+
+static void apps_screen(void) {
+    title_bar(T("Apps que tapa el gato", "Apps the cat covers"));
+    int y = 40;
+    y += wrap(12, y, APP_W - 24, T("Estas son las que tienes abiertas. Toca las que el gato debe tapar.", "These are the ones you have open. Tap the ones the cat should cover."), MUTED, 3) + 4;
+    if (hit(0, y, APP_W, APP_H - y - 34)) ui.scroll -= ui.in->wheel * 20;
+    if (ui.scroll > nrunning * 20 - (APP_H - y - 40)) ui.scroll = nrunning * 20 - (APP_H - y - 40);
+    if (ui.scroll < 0) ui.scroll = 0;
+    int top = y;
+    for (int i = 0; i < nrunning; i++) {
+        int ry = top + i * 20;
+        if (ry - ui.scroll < top - 2 || ry - ui.scroll > APP_H - 54) continue;
+        bool have = app_blocks(running[i].id);
+        char tb[200];
+        label(16, ry + 4, text_fit(running[i].name, APP_W - 110, tb, sizeof tb), INK);
+        if (have) label(APP_W - 70, ry + 4, T("Agregada", "Added"), GOOD);
+        else if (M.s.apps < APPS_MAX && button(APP_W - 80, ry, 68, 16, T("Agregar", "Add"), B_PLAIN)) { M.s.app[M.s.apps++] = running[i]; changed(); }
+    }
+    if (!nrunning) label(16, top + 4, T("No encontré apps abiertas.", "I did not find any open apps."), MUTED);
+    int s = ui.scroll; ui.scroll = 0;
+    rect(ui.c, 0, APP_H - 34, APP_W, 34, PAPER);
+    hline(ui.c, 8, APP_H - 34, APP_W - 16, SHADOW);
+    if (button(12, APP_H - 26, 140, 18, T("Buscar el programa...", "Find the program..."), B_PLAIN)) plat_choose_path(P_APP, false);
+    if (button(APP_W - 80, APP_H - 26, 68, 18, T("Listo", "Done"), B_MAIN)) go(S_SETTINGS);
+    ui.scroll = s;
+}
+
+static void witness_screen(i64 now) {
+    title_bar(T("Nuevo testigo", "New witness"));
+    int y = 40;
+    if (wz.stage == 0) {
+        y += wrap(12, y, APP_W - 24, T("Alguien de confianza que te dé un código cuando termines. Su teléfono genera el código; tú solo lo escribes aquí.", "Someone you trust who gives you a code when you finish. Their phone makes the code; you just type it here."), INK, 4) + 6;
+        label(12, y, T("Nombre", "Name"), MUTED); y += 12;
+        bool enter = field(50, 12, y, 160, wz.name, sizeof wz.name, T("Mamá", "Mom"), false);
+        y += 24;
+        if ((button(12, y, 120, 18, T("Crear su código", "Make their code"), B_MAIN) || enter) && wz.name[0]) {
+            uint8_t key[20]; plat_random(key, 20);
+            base32_encode(key, 20, wz.secret, sizeof wz.secret);
+            wz.stage = 1;
+        }
+        return;
+    }
+    char b[300];
+    snprintf(b, sizeof b, T("Pídele a %s que escanee esto con Google Authenticator, Authy o la app de códigos que use. Solo se enseña esta vez.", "Ask %s to scan this with Google Authenticator, Authy or whatever code app they use. It is only shown this once."), wz.name);
+    y += wrap(12, y, APP_W - 24, b, INK, 4) + 4;
+    char link[300]; totp_link(wz.name, wz.secret, link, sizeof link);
+    static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(10)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
+    if (qrcodegen_encodeText(link, tmp, qr, qrcodegen_Ecc_LOW, 1, 10, qrcodegen_Mask_AUTO, true)) {
+        int n = qrcodegen_getSize(qr), px = n <= 37 ? 3 : 2, size = (n + 4) * px;
+        int x0 = (APP_W - size) / 2, y0 = y;
+        rect(ui.c, x0, y0, size, size, 0xFFFFFFFFu);
+        for (int yy = 0; yy < n; yy++) for (int xx = 0; xx < n; xx++)
+            if (qrcodegen_getModule(qr, xx, yy)) rect(ui.c, x0 + (xx + 2) * px, y0 + (yy + 2) * px, px, px, 0xFF000000u);
+        y += size + 4;
+    }
+    // the key in groups of four, for typing by hand
+    char g[64] = ""; int gl = 0;
+    for (int i = 0; wz.secret[i] && gl < 60; i++) { if (i && i % 4 == 0) g[gl++] = ' '; g[gl++] = wz.secret[i]; }
+    g[gl] = 0;
+    label((APP_W - text_w(g)) / 2, y, g, MUTED); y += 16;
+    label(12, y, T("Escribe un código de su app para comprobar", "Type a code from their app to check"), MUTED); y += 12;
+    bool enter = field(51, 12, y, 90, wz.test, sizeof wz.test, "123 456", false);
+    if (button(110, y, 80, 16, T("Comprobar", "Check"), B_PLAIN) || enter) {
+        wz.tested = totp_check(wz.secret, wz.test, now);
+        say(wz.tested ? T("Funciona.", "It works.") : T("Ese código no coincide. Revisa que la hora de su teléfono esté bien.", "That code does not match. Check their phone's clock."));
+    }
+    if (button(APP_W - 92, APP_H - 30, 80, 20, T("Guardar", "Save"), wz.tested ? B_MAIN : B_PLAIN)) {
+        if (!wz.tested) { say(T("Primero comprueba un código, así sabes que su app quedó bien.", "Check a code first, so you know their app is set up.")); return; }
+        Witness *w = &M.s.witness[M.s.witnesses++];
+        str_copy(w->name, wz.name, sizeof w->name); str_copy(w->secret, wz.secret, sizeof w->secret);
+        memset(&wz, 0, sizeof wz);
+        changed(); go(S_SETTINGS);
+    }
+}
+
+static void exit_screen(void) {
+    title_bar(T("Salida de emergencia", "Emergency exit"));
+    int y = 40;
+    y += wrap(12, y, APP_W - 24, T("Si de verdad lo necesitas, el gato se aparta una hora. Esto reinicia tu racha.", "If you really need it, the cat steps aside for an hour. This resets your streak."), INK, 4) + 8;
+    int left = 60 - (int)((plat_ticks() - exit_since) / 1000);
+    char b[120];
+    if (left > 0) {
+        snprintf(b, sizeof b, T("Espera %d segundos...", "Wait %d seconds..."), left);
+        label(12, y, b, MUTED);
+        y += 14;
+        wrap(12, y, APP_W - 24, T("Si sales de esta pantalla, la cuenta empieza otra vez.", "If you leave this screen, the count starts over."), MUTED, 2);
+    } else if (button(12, y, 200, 20, exit_then_quit ? T("Cerrar Not Meow de todos modos", "Quit Not Meow anyway") : T("Apartar al gato una hora", "Move the cat for an hour"), B_DANGER)) {
+        emergency_exit(&M, plat_now()); changed(); app_save_now();
+        if (exit_then_quit) plat_quit(); else go(S_HOME);
+    }
+}
+
+static void luna_screen(void) {
+    rect(ui.c, 0, 0, APP_W, APP_H, CREAM);
+    const SprSet *s = spr_anim(WHO_LUNA, AN_SORPRESA);
+    uint32_t total = 0; for (int i = 0; i < s->n; i++) total += s->ms[i];
+    uint32_t t = plat_ticks() % total; int f = 0;
+    while (f < s->n - 1 && t >= s->ms[f]) t -= s->ms[f++];
+    Canvas big = canvas_new(s->w, s->h); clear(&big, 0);
+    spr_draw(&big, s, f, 0, 0, false);
+    int S = 3, x0 = (APP_W - s->w * S) / 2, y0 = 60;
+    for (int y = 0; y < s->h; y++) for (int x = 0; x < s->w; x++) { u32 v = big.px[y * s->w + x]; if (v >> 24) rect(ui.c, x0 + x * S, y0 + y * S, S, S, v); }
+    canvas_free(&big);
+    int y = y0 + s->h * S + 16;
+    const char *h = T("Una semana entera.", "A whole week.");
+    text(ui.c, h, (APP_W - text_w(h)) / 2, y, ACCENT); y += 16;
+    wrap(24, y, APP_W - 48, T("Siete días seguidos cumpliendo todo. Luna quiere echarse en tus apps de ahora en adelante.", "Seven days in a row doing everything. Luna wants to lie on your apps from now on."), INK, 4);
+    if (button(40, APP_H - 60, 100, 20, T("Usar a Luna", "Use Luna"), B_MAIN)) { M.s.who = WHO_LUNA; M.s.luna_seen = true; changed(); go(S_HOME); }
+    if (button(160, APP_H - 60, 100, 20, T("Luego", "Later"), B_PLAIN)) { M.s.luna_seen = true; changed(); go(S_HOME); }
+}
+
+bool app_frame(Canvas *c, const Input *in) {
+    i64 now = plat_now();
+    ui_begin(c, in);
+    clear(c, PAPER);
+    if (luna_pending && screen != S_LUNA) { luna_pending = false; go(S_LUNA); }
+    int sc = screen;
+    switch (screen) {
+    case S_HOME: home(now); break;
+    case S_TASK: task_screen(now); break;
+    case S_NEW: new_screen(now); break;
+    case S_SETTINGS: settings_screen(now); break;
+    case S_APPS: apps_screen(); break;
+    case S_WITNESS: witness_screen(now); break;
+    case S_CAL: cal_screen(now); break;
+    case S_EXIT: exit_screen(); break;
+    case S_LUNA: luna_screen(); break;
+    }
+    (void)sc;
+    if (msg[0] && (int32_t)(msg_until - plat_ticks()) > 0) {
+        int w = APP_W - 24, h = 0;
+        Canvas probe = *c; (void)probe;
+        h = 14 + 12 * (text_w(msg) / (w - 16) + 1);
+        int y = APP_H - 40 - h;
+        rect(c, 12, y, w, h, INK);
+        text_wrap(c, msg, 20, y + 6, w - 16, CREAM, 4);
+    }
+    ui_end();
+    return screen == S_LUNA || screen == S_EXIT || (in->mx >= 0 && ui.focus) || job.type || true;
+}
+bool app_hand_cursor(void) { return ui.hand; }
+void app_debug_screen(int s, int task) { open_task = task; go(s); }
+void app_debug_witness(const char *name) { go(S_WITNESS); str_copy(wz.name, name, sizeof wz.name); str_copy(wz.secret, "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", sizeof wz.secret); wz.stage = 1; }
+Model *app_debug_model(void) { return &M; }
+
+void app_chosen(int purpose, const char *path) {
+    if (!path || !path[0]) return;
+    if (purpose == P_APP) {
+        AppRef a;
+        if (plat_app_from_path(path, &a) && !app_blocks(a.id) && M.s.apps < APPS_MAX) { M.s.app[M.s.apps++] = a; changed(); }
+        return;
+    }
+    str_copy(nt.path, path, sizeof nt.path);
+}
+bool app_wants_quit(void) {
+    if (!app_blocking()) return true;
+    exit_then_quit = true; go(S_EXIT); plat_show_main();
+    return false;
+}
+
+// ---- running -------------------------------------------------------------------------------
+static void demo(void) {
+    // For the automatic tests: something to block right away.
+    model_defaults(&M);
+    M.s.apps = 2;
+    str_copy(M.s.app[0].id, "notepad.exe", 160); str_copy(M.s.app[0].name, "Notepad", 80);
+    str_copy(M.s.app[1].id, "com.apple.TextEdit", 160); str_copy(M.s.app[1].name, "TextEdit", 80);
+    M.s.day_start = M.s.day_end = 0;                    // all day
+    i64 now = plat_now();
+    Task *t = task_add(&M); str_copy(t->title, es() ? "Ensayo de historia" : "History essay", TITLE_MAX);
+    t->kind = KIND_DELIVER; t->free = FREE_WITNESS; t->created = now; t->due = now + 3600;
+    t = task_add(&M); str_copy(t->title, es() ? "Leer capítulo 4" : "Read chapter 4", TITLE_MAX);
+    t->kind = KIND_TIME; t->free = FREE_TIMER; t->minutes = 25; t->created = now; t->due = now;
+    M.s.streak = 3; M.s.best_streak = 5;
+    const char *who = getenv("NOTMEOW_CAT");
+    if (who) M.s.who = atoi(who) % 3;
+}
+void app_init(void) {
+    snprintf(save_path, sizeof save_path, "%s/notmeow.txt", plat_data_dir());
+    char *txt = plat_read_file(save_path, 0);
+    if (txt) { model_read(&M, txt); free(txt); } else model_defaults(&M);
+    const char *d = getenv("NOTMEOW_DEMO");
+    if (d && d[0] == '1') demo();
+    if (M.s.luna && !M.s.luna_seen) luna_pending = true;
+    if (!txt) { plat_autostart(M.s.autostart); changed(); }
+    if (canvas_ready()) { enqueue(JOB_SELF, 0); }
+    last_planner = plat_ticks();
+    go(S_HOME);
+}
+void app_tick(void) {
+    i64 now = plat_now(); uint32_t ms = plat_ticks();
+    if (day_roll(&M, now)) { luna_pending = true; changed(); }
+    int before = 0; for (int i = 0; i < M.n; i++) before += M.t[i].state == ST_PENDING;
+    tick_rules(&M, now);
+    if (ms - last_local > 10000) {
+        last_local = ms;
+        for (int i = 0; i < M.n; i++) if (M.t[i].free == FREE_FILE || M.t[i].free == FREE_COMMIT) check_local(&M.t[i], now);
+    }
+    if (canvas_ready()) {
+        if (M.s.canvas_import && ms - last_planner > 30 * 60000) { last_planner = ms; enqueue(JOB_PLANNER, 0); }
+        if (ms - last_sub_round > 3 * 60000) {
+            last_sub_round = ms;
+            for (int i = 0; i < M.n; i++) {
+                Task *t = &M.t[i];
+                if (t->state != ST_PENDING || t->free != FREE_CANVAS) continue;
+                if (!t->canvas_assignment) { if (t->path[0]) enqueue(JOB_LOOKUP, t->id); continue; }
+                Seen *s = seen_of(t->id);
+                // tasks that count now every 3 minutes, the others every 15
+                if (task_counts(&M, t, now) || !s || now - s->at > 15 * 60) enqueue(JOB_SUB, t->id);
+            }
+        }
+    }
+    if (job.type) {
+        HttpResp r;
+        if (plat_http_take(job_http, &r)) finish_job(&r);
+    }
+    start_job();
+    int after = 0; for (int i = 0; i < M.n; i++) after += M.t[i].state == ST_PENDING;
+    if (after != before) changed();
+    if (dirty && ms - dirty_at > 800) app_save_now();
+}
+
+// ---- self tests: run by the CI against a pretend Canvas, through the real network code ----------
+static FILE *tlog;
+static int fetch(const char *url, const char *bearer, HttpResp *r) {
+    int id = plat_http_get(url, bearer);
+    if (!id) { r->status = -1; r->body = 0; return -1; }
+    uint32_t t0 = plat_ticks();
+    while (!plat_http_take(id, r)) { if (plat_ticks() - t0 > 60000) { r->status = -2; r->body = 0; return -2; } plat_sleep(20); }
+    return r->status;
+}
+int app_selftest(const char *base) {
+    char p[700]; snprintf(p, sizeof p, "%s/selftest.txt", plat_data_dir());
+    tlog = fopen(p, "w"); if (!tlog) return 99;
+    int fails = 0;
+    struct { const char *token; int want; } subs[] = {
+        { "submitted", CV_DONE }, { "unsubmitted", CV_NOT_YET }, { "graded", CV_DONE }, { "late", CV_DONE },
+        { "pending_review", CV_DONE }, { "excused", CV_DONE }, { "missing", CV_NOT_YET }, { "bad", CV_BAD_TOKEN },
+        { "gone", CV_NOT_FOUND }, { "html", CV_NOT_CANVAS }, { "boom", CV_SERVER }, { "slow", CV_NO_NET },
+        { "acentos", CV_NOT_YET },
+    };
+    char url[600];
+    for (size_t i = 0; i < sizeof subs / sizeof *subs; i++) {
+        HttpResp r; canvas_url_submission(base, 501, 7001, url, sizeof url);
+        fetch(url, subs[i].token, &r);
+        int got = canvas_read_submission(r.status, r.body);
+        fprintf(tlog, "%s submission %-15s http %d -> %d (want %d)\n", got == subs[i].want ? "ok  " : "FAIL", subs[i].token, r.status, got, subs[i].want);
+        fails += got != subs[i].want;
+        free(r.body);
+    }
+    HttpResp r; char name[80] = "";
+    canvas_url_self(base, url, sizeof url); fetch(url, "unsubmitted", &r);
+    int got = canvas_read_self(r.status, r.body, name, sizeof name);
+    fprintf(tlog, "%s self -> %d name %s\n", got == CV_DONE && !strcmp(name, "Daniel") ? "ok  " : "FAIL", got, name);
+    fails += !(got == CV_DONE && !strcmp(name, "Daniel")); free(r.body);
+    model_defaults(&M); int n;
+    canvas_url_planner(base, plat_now(), url, sizeof url); fetch(url, "unsubmitted", &r);
+    got = canvas_read_planner(&M, r.status, r.body, iso8601("2026-12-14T12:00:00Z"), &n);
+    fprintf(tlog, "%s planner -> %d, %d tasks\n", got == CV_DONE && M.n == 3 ? "ok  " : "FAIL", got, M.n);
+    fails += !(got == CV_DONE && M.n == 3); free(r.body);
+    snprintf(url, sizeof url, "%s/calendar.ics", base); fetch(url, 0, &r);
+    CalEvent ev[64];
+    n = r.status == 200 ? ical_events(r.body, time_of(2027, 1, 4, 0, 0, 0), time_of(2027, 1, 18, 0, 0, 0), ev, 64) : -1;
+    fprintf(tlog, "%s calendar -> %d events\n", n == 8 ? "ok  " : "FAIL", n);
+    fails += n != 8; free(r.body);
+    fprintf(tlog, "%d failed\n", fails);
+    fclose(tlog);
+    return fails;
+}
