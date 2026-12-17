@@ -242,21 +242,29 @@ void app_poked(void) { if (screen != S_TASK && screen != S_NEW && screen != S_EX
 void app_card(Canvas *c) {
     clear(c, 0);
     Canvas *keep = ui.c; ui.c = c; int ks = ui.scroll; ui.scroll = 0;
-    rect(c, 1, 1, CARD_W - 2, CARD_H - 2, CREAM);
-    frame(c, 0, 0, CARD_W, CARD_H, INK);
+    box(c, 0, 0, CARD_W, CARD_H, CREAM, INK);
+    rect(c, 1, CARD_H - 3, CARD_W - 2, 2, SHADOW);                 // the lip
+    // the top band
+    rect(c, 1, 1, CARD_W - 2, 20, ACCENT);
+    hline(c, 2, 1, CARD_W - 4, LIGHTER(ACCENT));
+    hline(c, 1, 21, CARD_W - 2, INK);
+    put(c, 1, 1, INK); put(c, CARD_W - 2, 1, INK);
+    const char *head = T("Ahora no.", "Not now.");
+    text(c, head, 10, 7, CREAM);
     i64 now = plat_now();
     int n = pending_now(&M, now);
-    text(c, T("Ahora no.", "Not now."), 10, 9, ACCENT);
     char b[160];
     snprintf(b, sizeof b, n == 1 ? T("Te falta 1 pendiente:", "You have 1 thing left:") : T("Te faltan %d pendientes:", "You have %d things left:"), n);
-    text(c, b, 10, 24, INK);
-    int y = 38, shown = 0;
+    text(c, b, 10, 29, INK);
+    int y = 43, shown = 0;
     for (int i = 0; i < M.n && shown < 2; i++) if (task_counts(&M, &M.t[i], now)) {
-        char f[200]; snprintf(f, sizeof f, "· %s", M.t[i].title);
-        text(c, text_fit(f, CARD_W - 20, b, sizeof b), 10, y, INK); y += 12; shown++;
+        rect(c, 12, y + 3, 3, 3, ACCENT);
+        text(c, text_fit(M.t[i].title, CARD_W - 32, b, sizeof b), 20, y, INK); y += 12; shown++;
     }
-    if (n > 2) { snprintf(b, sizeof b, T("y %d más", "and %d more"), n - 2); text(c, b, 16, y, MUTED); }
-    text(c, T("Clic para abrir Not Meow", "Click to open Not Meow"), 10, CARD_H - 16, MUTED);
+    if (n > 2) { snprintf(b, sizeof b, T("y %d más", "and %d more"), n - 2); text(c, b, 20, y, MUTED); }
+    hline(c, 10, CARD_H - 32, CARD_W - 20, SHADOW);
+    text(c, T("Clic aquí para abrir Not Meow.", "Click here to open Not Meow."), 10, CARD_H - 27, MUTED);
+    text(c, T("Arriba puedes cerrar o minimizar la ventana.", "You can close or minimize the window up top."), 10, CARD_H - 16, MUTED);
     ui.c = keep; ui.scroll = ks;
 }
 
@@ -303,8 +311,40 @@ static const char *free_name(int f) {
     default: return T("Testigo", "Witness");
     }
 }
-static void back_button(void) { if (button(8, 8, 50, 16, T("< Volver", "< Back"), B_QUIET) || ui.in->key == KEY_ESC) go(S_HOME); }
-static void title_bar(const char *s) { back_button(); text(ui.c, s, 66, 13, INK); hline(ui.c, 8, 30, APP_W - 16, SHADOW); }
+// The band at the top of every screen but the first.
+static void band(int y, int h, bool bottom_edge) {
+    rect(ui.c, 0, y, APP_W, h, HEAD);
+    if (bottom_edge) { hline(ui.c, 0, y + h, APP_W, mix(HEAD, INK, 0.45f)); hline(ui.c, 0, y + h + 1, APP_W, mix(PAPER, HEAD, 0.6f)); }
+    else { hline(ui.c, 0, y - 1, APP_W, mix(HEAD, INK, 0.45f)); }
+}
+static void back_button(void) {
+    const char *lab = T("Volver", "Back");
+    int w = text_w(lab) + 20;
+    bool over = hit(6, 7, w, 18);
+    if (button(6, 7, w, 18, "", B_QUIET) || ui.in->key == KEY_ESC) go(S_HOME);
+    // a small pixel arrow, then the word
+    int ax = 11, ay = 15 + (over && ui.in->down ? 1 : 0);
+    for (int i = 0; i < 4; i++) { put(ui.c, ax + i, ay - i, INK); put(ui.c, ax + i, ay + i, INK); put(ui.c, ax + i + 1, ay - i, INK); put(ui.c, ax + i + 1, ay + i, INK); }
+    text(ui.c, lab, ax + 9, ay - 4, INK);
+}
+static void title_bar(const char *s) {
+    band(0, 31, true);
+    back_button();
+    int x = 6 + text_w(T("Volver", "Back")) + 20 + 8;
+    rect(ui.c, x - 5, 10, 1, 12, mix(HEAD, INK, 0.3f));
+    text(ui.c, s, x + 2, 12, INK);
+}
+static void footer(void) { band(APP_H - 34, 34, false); }
+// The cat keeps you company in the empty corner of a screen.
+static void corner_cat(int emo) {
+    const SprSet *cat = spr_sit(M.s.who, emo);
+    Canvas one = canvas_new(cat->w, cat->h); clear(&one, 0);
+    spr_draw(&one, cat, 0, 0, 0, false);
+    int S = 2, x0 = APP_W - 12 - cat->w * S, y0 = APP_H - 10 - cat->h * S;
+    for (int x = 2; x < cat->w * S - 2; x++) put(ui.c, x0 + x, y0 + cat->h * S, SHADOW);   // its shadow
+    for (int y = 0; y < cat->h; y++) for (int x = 0; x < cat->w; x++) { u32 v = one.px[y * cat->w + x]; if (v >> 24) rect(ui.c, x0 + x * S, y0 + y * S, S, S, v); }
+    canvas_free(&one);
+}
 
 static void home(i64 now) {
     // the cat and how things stand
@@ -312,7 +352,8 @@ static void home(i64 now) {
     int n = pending_now(&M, now);
     int emo = !hours ? EMO_SUENO : block ? EMO_MOLESTO : n ? EMO_NEUTRAL : EMO_CONTENTO;
     const SprSet *cat = spr_sit(M.s.who, emo);
-    spr_draw(ui.c, cat, 0, 12, 46 - cat->h, false);
+    band(0, 44, true);
+    spr_draw(ui.c, cat, 0, 10, 45 - cat->h, false);
     text(ui.c, "Not Meow", 52, 12, INK);
     char b[200];
     if (M.s.streak) {
@@ -320,7 +361,7 @@ static void home(i64 now) {
         snprintf(b, sizeof b, M.s.streak == 1 ? T("1 día seguido", "1 day in a row") : T("%d días seguidos", "%d days in a row"), M.s.streak);
         text(ui.c, b, 70, 27, MUTED);
     }
-    if (button(APP_W - 70, 8, 62, 16, T("Ajustes", "Settings"), B_PLAIN)) go(S_SETTINGS);
+    if (button(APP_W - 72, 12, 62, 18, T("Ajustes", "Settings"), B_PLAIN)) go(S_SETTINGS);
     const char *state;
     if (!M.s.apps) state = T("Primero elige qué apps tapa el gato.", "First choose which apps the cat covers.");
     else if (now < M.s.pause_until) { char t2[8]; When w = when_of(M.s.pause_until); fmt_clock(w.h * 60 + w.mi, t2); snprintf(b, sizeof b, T("Saliste por emergencia. El gato vuelve a las %s.", "You used the emergency exit. The cat is back at %s."), t2); state = b; }
@@ -328,8 +369,9 @@ static void home(i64 now) {
     else if (block) state = n == 1 ? T("El gato está echado en tus apps hasta que acabes esto.", "The cat is lying on your apps until you finish this.") : T("El gato está echado en tus apps hasta que acabes esto.", "The cat is lying on your apps until you finish these.");
     else if (M.n) state = T("Nada pendiente por ahora. Tus apps están libres.", "Nothing due right now. Your apps are free.");
     else state = T("Agrega lo que tienes que hacer y el gato se encarga.", "Add what you have to do and the cat takes care of the rest.");
-    text_wrap(ui.c, state, 12, 54, APP_W - 24, INK, 2);
-    if (!M.s.apps && button(12, 80, 130, 18, T("Elegir apps", "Choose apps"), B_MAIN)) go(S_APPS);
+    if (block) { rect(ui.c, 12, 57, 4, 4, ACCENT); text_wrap(ui.c, state, 22, 55, APP_W - 34, INK, 2); }
+    else text_wrap(ui.c, state, 12, 55, APP_W - 24, INK, 2);
+    if (!M.s.apps && button(12, 80, 130, 20, T("Elegir apps", "Choose apps"), B_MAIN)) go(S_APPS);
 
     // the list: what counts now first, then the rest by due date, finished last
     int order[TASKS_MAX], k = 0;
@@ -342,7 +384,7 @@ static void home(i64 now) {
         }
         for (int a = start; a < k; a++) for (int z = a + 1; z < k; z++) if (M.t[order[z]].due < M.t[order[a]].due) { int x = order[a]; order[a] = order[z]; order[z] = x; }
     }
-    int top = M.s.apps ? 84 : 106, y = top + 4;
+    int top = M.s.apps ? 84 : 108, y = top + 4;
     Canvas *c = ui.c;
     ui.scroll = 0;
     // a simple clipped list
@@ -359,14 +401,16 @@ static void home(i64 now) {
         if (ry + 28 < top || ry > top + list_h) continue;
         bool over = ui.in->mx >= 8 && ui.in->mx < APP_W - 8 && ui.in->my >= ry && ui.in->my < ry + 27 && ui.in->my >= top && ui.in->my < top + list_h;
         bool counts = task_counts(&M, t, now);
-        u32 bg = t->state != ST_PENDING ? PAPER : over ? 0xFFFFFFFFu : CREAM;
-        rect(c, 9, ry + 1, APP_W - 18, 25, bg);
-        frame(c, 8, ry, APP_W - 16, 27, t->state == ST_PENDING ? INK : SHADOW);
-        if (counts) rect(c, 9, ry + 1, 3, 25, ACCENT);
+        bool open = t->state == ST_PENDING;
+        u32 bg = !open ? mix(PAPER, CREAM, 0.5f) : over ? 0xFFFFFFFFu : CREAM;
+        box(c, 8, ry, APP_W - 16, 27, bg, open ? INK : SHADOW);
+        if (open) rect(c, 9, ry + 24, APP_W - 18, 2, SHADOW);          // the card's lip
+        if (counts) { rect(c, 9, ry + 2, 3, 22, ACCENT); put(c, 9, ry + 1, ACCENT); }
         const SprSet *ic = icon_for(t);
-        spr_draw(c, ic, 0, 18, ry + (27 - ic->h) / 2, false);
+        box(c, 15, ry + 3, 20, 20, open ? (counts ? mix(CREAM, ACCENT, 0.12f) : PAPER) : 0, 0);  // a tile for the icon
+        spr_draw(c, ic, 0, 25 - ic->w / 2, ry + 13 - ic->h / 2, false);
         char tb[200];
-        text(c, text_fit(t->title[0] ? t->title : T("(sin título)", "(untitled)"), APP_W - 70, tb, sizeof tb), 38, ry + 5, t->state == ST_PENDING ? INK : MUTED);
+        text(c, text_fit(t->title[0] ? t->title : T("(sin título)", "(untitled)"), APP_W - 70, tb, sizeof tb), 41, ry + 4, open ? INK : MUTED);
         char when[64], sub[160];
         if (t->state == ST_DONE) snprintf(sub, sizeof sub, "%s", T("Listo", "Done"));
         else if (t->state == ST_GAVE_UP) snprintf(sub, sizeof sub, "%s", T("No se hizo", "Not done"));
@@ -377,17 +421,16 @@ static void home(i64 now) {
             fmt_when(t->due, now, when, sizeof when);
             snprintf(sub, sizeof sub, "%s %s · %s", t->due < now ? T("Atrasada,", "Late,") : T("Entrega", "Due"), when, free_name(t->free));
         }
-        text(c, text_fit(sub, APP_W - 70, tb, sizeof tb), 38, ry + 15, t->due < now && t->state == ST_PENDING ? ACCENT : MUTED);
+        text(c, text_fit(sub, APP_W - 70, tb, sizeof tb), 41, ry + 14, t->due < now && t->state == ST_PENDING ? ACCENT : MUTED);
         if (over) ui.hand = true;
         if (over && ui.in->pressed) { open_task = t->id; go(S_TASK); }
     }
     // keep the list inside its box
-    rect(c, 0, top - 4, APP_W, 4, PAPER);
+    paper(c, top - 4, 4);
     hline(c, 8, top - 1, APP_W - 16, SHADOW);
-    rect(c, 0, APP_H - 34, APP_W, 34, PAPER);
-    hline(c, 8, APP_H - 34, APP_W - 16, SHADOW);
-    if (button(8, APP_H - 26, 120, 18, T("+ Nueva tarea", "+ New task"), B_MAIN)) go(S_NEW);
-    if (block && link_text(APP_W - 8 - text_w(T("Salida de emergencia", "Emergency exit")), APP_H - 21, T("Salida de emergencia", "Emergency exit"))) { exit_then_quit = false; go(S_EXIT); }
+    footer();
+    if (button(8, APP_H - 27, 120, 20, T("+ Nueva tarea", "+ New task"), B_MAIN)) go(S_NEW);
+    if (block && link_text(APP_W - 10 - text_w(T("Salida de emergencia", "Emergency exit")), APP_H - 20, T("Salida de emergencia", "Emergency exit"))) { exit_then_quit = false; go(S_EXIT); }
 }
 
 static void task_screen(i64 now) {
@@ -400,6 +443,10 @@ static void task_screen(i64 now) {
     if (t->kind == KIND_TIME) { fmt_day(t->due, now, w, sizeof w); snprintf(b, sizeof b, T("%d minutos · %s", "%d minutes · %s"), t->minutes, w); }
     else { fmt_when(t->due, now, w, sizeof w); snprintf(b, sizeof b, T("Se entrega %s · te liberas con %s", "Due %s · you get free with %s"), w, free_name(t->free)); }
     y += wrap(12, y, APP_W - 24, b, MUTED, 2) + 8;
+    {
+        bool late = t->state == ST_PENDING && t->kind == KIND_DELIVER && t->due < now;
+        corner_cat(t->state == ST_DONE ? EMO_CONTENTO : t->timer_started ? EMO_SUENO : late ? EMO_MOLESTO : EMO_NEUTRAL);
+    }
     if (t->state == ST_DONE) {
         static const char *how_es[] = { "", "Terminó el timer.", "Guardaste el archivo.", "Canvas la marcó entregada.", "Hiciste el commit.", "Tu testigo te dio el código.", "Tu testigo no contestó a tiempo, así que el gato te dejó ir.", "Listo." };
         static const char *how_en[] = { "", "The timer ran out.", "You saved the file.", "Canvas marked it handed in.", "You made the commit.", "Your witness gave you the code.", "Your witness did not answer in time, so the cat let you go.", "Done." };
@@ -621,8 +668,7 @@ static void cal_screen(i64 now) {
             return;
         }
     }
-    rect(ui.c, 0, 0, APP_W, 36, PAPER);
-    int s = ui.scroll; ui.scroll = 0; title_bar(T("Del calendario", "From calendar")); ui.scroll = s;
+    int s = ui.scroll; ui.scroll = 0; paper(ui.c, 0, 38); title_bar(T("Del calendario", "From calendar")); ui.scroll = s;
 }
 
 static void settings_screen(i64 now) {
@@ -722,10 +768,9 @@ static void settings_screen(i64 now) {
     y += 18;
     snprintf(b, sizeof b, T("Tu mejor racha: %d días.", "Your best streak: %d days."), M.s.best_streak);
     label(12, y, b, MUTED); y += 14;
-    label(12, y, T("Not Meow 0.1 · libre y gratis", "Not Meow 0.1 · free and open source"), MUTED); y += 20;
+    label(12, y, T("Not Meow 0.1.1 · libre y gratis", "Not Meow 0.1.1 · free and open source"), MUTED); y += 20;
     content_h = y;
-    rect(ui.c, 0, 0, APP_W, 36, PAPER);
-    int s = ui.scroll; ui.scroll = 0; title_bar(T("Ajustes", "Settings")); ui.scroll = s;
+    int s = ui.scroll; ui.scroll = 0; paper(ui.c, 0, 38); title_bar(T("Ajustes", "Settings")); ui.scroll = s;
 }
 
 static void apps_screen(void) {
@@ -747,10 +792,9 @@ static void apps_screen(void) {
     }
     if (!nrunning) label(16, top + 4, T("No encontré apps abiertas.", "I did not find any open apps."), MUTED);
     int s = ui.scroll; ui.scroll = 0;
-    rect(ui.c, 0, APP_H - 34, APP_W, 34, PAPER);
-    hline(ui.c, 8, APP_H - 34, APP_W - 16, SHADOW);
-    if (button(12, APP_H - 26, 140, 18, T("Buscar el programa...", "Find the program..."), B_PLAIN)) plat_choose_path(P_APP, false);
-    if (button(APP_W - 80, APP_H - 26, 68, 18, T("Listo", "Done"), B_MAIN)) go(S_SETTINGS);
+    footer();
+    if (button(12, APP_H - 27, 140, 20, T("Buscar el programa...", "Find the program..."), B_PLAIN)) plat_choose_path(P_APP, false);
+    if (button(APP_W - 80, APP_H - 27, 68, 20, T("Listo", "Done"), B_MAIN)) go(S_SETTINGS);
     ui.scroll = s;
 }
 
@@ -804,6 +848,7 @@ static void witness_screen(i64 now) {
 
 static void exit_screen(void) {
     title_bar(T("Salida de emergencia", "Emergency exit"));
+    corner_cat(EMO_SORPRESA);
     int y = 40;
     y += wrap(12, y, APP_W - 24, T("Si de verdad lo necesitas, el gato se aparta una hora. Esto reinicia tu racha.", "If you really need it, the cat steps aside for an hour. This resets your streak."), INK, 4) + 8;
     int left = 60 - (int)((plat_ticks() - exit_since) / 1000);
@@ -841,7 +886,7 @@ static void luna_screen(void) {
 bool app_frame(Canvas *c, const Input *in) {
     i64 now = plat_now();
     ui_begin(c, in);
-    clear(c, PAPER);
+    paper(c, 0, APP_H);
     if (luna_pending && screen != S_LUNA) { luna_pending = false; go(S_LUNA); }
     int sc = screen;
     switch (screen) {
@@ -861,7 +906,7 @@ bool app_frame(Canvas *c, const Input *in) {
         Canvas probe = *c; (void)probe;
         h = 14 + 12 * (text_w(msg) / (w - 16) + 1);
         int y = APP_H - 40 - h;
-        rect(c, 12, y, w, h, INK);
+        box(c, 12, y, w, h, INK, 0);
         text_wrap(c, msg, 20, y + 6, w - 16, CREAM, 4);
     }
     ui_end();

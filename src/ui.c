@@ -18,30 +18,35 @@ bool hit(int x, int y, int w, int h) {
 }
 void panel(int x, int y, int w, int h) {
     y -= ui.scroll;
-    rect(ui.c, x + 1, y + 1, w - 2, h - 2, CREAM);
-    frame(ui.c, x, y, w, h, INK);
-    hline(ui.c, x + 1, y + h, w - 1, SHADOW);
+    box(ui.c, x, y, w, h, CREAM, INK);
+    hline(ui.c, x + 2, y + h, w - 4, SHADOW);
 }
 void label(int x, int y, const char *s, u32 col) { text(ui.c, s, x, y - ui.scroll, col); }
 int wrap(int x, int y, int w, const char *s, u32 col, int max_lines) {
     return text_wrap(ui.c, s, x, y - ui.scroll, w, col, max_lines) * (FONT_H + 3);
 }
 
+// A pixel button: cut corners, a light line on top and a darker lip at the
+// bottom that disappears while you hold it down.
 bool button(int x, int y, int w, int h, const char *lab, int style) {
     bool over = hit(x, y, w, h), down = over && ui.in->down;
     if (over) ui.hand = true;
-    int yy = y - ui.scroll + (down ? 1 : 0);
-    u32 face = style == B_MAIN ? ACCENT : style == B_DANGER ? 0xFFB7493Cu : style == B_QUIET ? PAPER : CREAM;
-    u32 ink = style == B_MAIN || style == B_DANGER ? CREAM : INK;
-    if (over && !down) face = mix(face, 0xFFFFFFFFu, style == B_MAIN || style == B_DANGER ? 0.12f : 0.4f);
-    if (style != B_QUIET || over) {
-        rect(ui.c, x + 1, yy + 1, w - 2, h - 2, face);
-        frame(ui.c, x, yy, w, h, INK);
-        if (!down) hline(ui.c, x + 1, yy + h, w - 1, SHADOW);
-    }
+    int yy = y - ui.scroll;
+    u32 face = style == B_MAIN ? ACCENT : style == B_DANGER ? 0xFFB7493Cu : style == B_QUIET ? CREAM : CREAM;
+    bool strong = style == B_MAIN || style == B_DANGER;
+    u32 ink = strong ? CREAM : INK;
+    if (over && !down) face = mix(face, 0xFFFFFFFFu, strong ? 0.12f : 0.5f);
+    if (style != B_QUIET) {
+        box(ui.c, x, yy, w, h, face, INK);
+        if (!down) {
+            rect(ui.c, x + 1, yy + h - 3, w - 2, 2, strong ? DARKER(face) : SHADOW);
+            hline(ui.c, x + 2, yy + 1, w - 4, LIGHTER(face));
+        }
+    } else if (over) box(ui.c, x, yy, w, h, face, 0);
     char buf[256];
     const char *s = text_fit(lab, w - 8, buf, sizeof buf);
-    text(ui.c, s, x + (w - text_w(s)) / 2, yy + (h - 7) / 2, ink);
+    int ty = yy + (h - (style == B_QUIET ? 7 : 9)) / 2 + (down ? 1 : 0);
+    text(ui.c, s, x + (w - text_w(s)) / 2, ty, ink);
     return over && ui.in->pressed;
 }
 bool link_text(int x, int y, const char *lab) {
@@ -76,8 +81,8 @@ bool field(int id, int x, int y, int w, char *buf, int cap, const char *hint, bo
         if (in->key == KEY_ESC) ui.focus_next = 0;
     }
     int yy = y - ui.scroll;
-    rect(ui.c, x + 1, yy + 1, w - 2, h - 2, focused ? 0xFFFFFFFFu : CREAM);
-    frame(ui.c, x, yy, w, h, focused ? ACCENT : INK);
+    box(ui.c, x, yy, w, h, focused ? 0xFFFFFFFFu : FIELD, focused ? ACCENT : INK);
+    hline(ui.c, x + 1, yy + 1, w - 2, focused ? mix(ACCENT, 0xFFFFFFFFu, 0.7f) : SHADOW);   // a little inset
     char shown[600];
     if (secret && buf[0]) {
         int n = 0; for (const char *p = buf; *p && n < 60; p++) if (((unsigned char)*p & 0xC0) != 0x80) shown[n++] = '*';
@@ -98,9 +103,11 @@ bool toggle(int x, int y, const char *lab, bool *v) {
     bool over = hit(x, y, w, 12);
     if (over) ui.hand = true;
     int yy = y - ui.scroll;
-    rect(ui.c, x + 1, yy + 1, 8, 8, CREAM);
-    frame(ui.c, x, yy, 10, 10, INK);
-    if (*v) rect(ui.c, x + 2, yy + 2, 6, 6, ACCENT);
+    box(ui.c, x, yy, 10, 10, *v ? ACCENT : FIELD, over ? ACCENT : INK);
+    if (*v) {                                     // a pixel check mark
+        static const signed char ck[][2] = { {2,5},{3,6},{4,7},{5,6},{6,5},{7,4},{8,3},{2,4},{3,5},{4,6},{5,5},{6,4},{7,3} };
+        for (size_t i = 0; i < sizeof ck / sizeof *ck; i++) put(ui.c, x + ck[i][0], yy + ck[i][1], CREAM);
+    }
     text(ui.c, lab, x + 15, yy + 1, INK);
     if (over && ui.in->pressed) { *v = !*v; return true; }
     return false;
@@ -121,9 +128,9 @@ bool chips(int x, int y, const char **labels, int n, int *sel) {
         bool on = *sel == i, over = hit(x, y, w, 15);
         if (over) ui.hand = true;
         int yy = y - ui.scroll;
-        rect(ui.c, x + 1, yy + 1, w - 2, 13, on ? INK : over ? 0xFFFFFFFFu : CREAM);
-        frame(ui.c, x, yy, w, 15, INK);
-        text(ui.c, labels[i], x + 6, yy + 4, on ? CREAM : INK);
+        box(ui.c, x, yy, w, 15, on ? INK : over ? 0xFFFFFFFFu : CREAM, INK);
+        if (!on) rect(ui.c, x + 1, yy + 12, w - 2, 2, SHADOW);
+        text(ui.c, labels[i], x + 6, yy + 3, on ? CREAM : INK);
         if (over && ui.in->pressed && !on) { *sel = i; changed = true; }
         x += w + 4;
     }

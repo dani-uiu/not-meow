@@ -29,6 +29,22 @@ void frame(Canvas *c, int x, int y, int w, int h, u32 v) {
     rect(c, x, y, w, 1, v); rect(c, x, y + h - 1, w, 1, v);
     rect(c, x, y + 1, 1, h - 2, v); rect(c, x + w - 1, y + 1, 1, h - 2, v);
 }
+void box(Canvas *c, int x, int y, int w, int h, u32 fill, u32 border) {
+    if (w < 3 || h < 3) { rect(c, x, y, w, h, fill); return; }
+    if (border >> 24) {
+        rect(c, x + 1, y, w - 2, 1, border); rect(c, x + 1, y + h - 1, w - 2, 1, border);
+        rect(c, x, y + 1, 1, h - 2, border); rect(c, x + w - 1, y + 1, 1, h - 2, border);
+        rect(c, x + 1, y + 1, w - 2, h - 2, fill);
+    } else {
+        rect(c, x + 1, y, w - 2, h, fill);
+        rect(c, x, y + 1, 1, h - 2, fill); rect(c, x + w - 1, y + 1, 1, h - 2, fill);
+    }
+}
+void paper(Canvas *c, int y, int h) {
+    rect(c, 0, y, c->w, h, PAPER);
+    for (int j = y; j < y + h; j++) if (j % 6 == 0)
+        for (int i = (j / 6 % 2) * 3; i < c->w; i += 6) put(c, i, j, DOT);
+}
 u32 mix(u32 a, u32 b, float t) {
     u32 o = 0;
     for (int s = 0; s <= 24; s += 8) {

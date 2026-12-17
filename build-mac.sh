@@ -3,7 +3,7 @@
 # Needs the Xcode command line tools: xcode-select --install
 set -e
 cd "$(dirname "$0")"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.1.1}"
 APP="build/Not Meow.app"
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 

@@ -17,6 +17,13 @@ typedef struct { int w, h; u32 *px; } Canvas;
 #define ACCENT 0xFFD9604Fu
 #define GOOD   0xFF57835Cu
 #define MUTED  0xFF8C7F78u
+#define HEAD   0xFFE9DBC4u   // the bands at the top and bottom of the window
+#define FIELD  0xFFFFFCF6u   // inside a text field
+#define DOT    0xFFE9E0CFu   // the faint dots on the paper
+
+// Lighter or darker versions of a colour, for button edges.
+#define DARKER(v) mix((v), INK, 0.35f)
+#define LIGHTER(v) mix((v), 0xFFFFFFFFu, 0.35f)
 
 Canvas canvas_new(int w, int h);
 void canvas_free(Canvas *c);
@@ -30,6 +37,11 @@ void rect(Canvas *c, int x, int y, int w, int h, u32 v); // blended
 void frame(Canvas *c, int x, int y, int w, int h, u32 v);// 1px border
 void hline(Canvas *c, int x, int y, int w, u32 v);
 u32 mix(u32 a, u32 b, float t);
+// A box with its corners cut by one pixel, the rounded look of pixel art.
+// A border with zero alpha draws no border.
+void box(Canvas *c, int x, int y, int w, int h, u32 fill, u32 border);
+// The window's background: paper with a faint grid of dots.
+void paper(Canvas *c, int y, int h);
 
 int text_w(const char *utf8);
 void text(Canvas *c, const char *utf8, int x, int y, u32 v);

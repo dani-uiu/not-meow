@@ -462,6 +462,8 @@ static void frame_main(void) {
 // ---- the cat on blocked windows ------------------------------------------------------------
 // Each covered window gets a veil (a dim sheet with a note in the middle) and the
 // cat lying on its top edge, both kept just above it in the stacking order.
+// The veil leaves the window's title bar uncovered, so you can still move it,
+// resize it, minimize it or close it. Only what is inside stays hidden.
 typedef struct {
     HWND target, veil, cat;
     bool used, seen, veil_up;
@@ -470,6 +472,7 @@ typedef struct {
     int cs;                       // the cat's scale
     HDC dc; HBITMAP bmp; u32 *bits;
     int cat_x, cat_y;
+    int gap;                      // how much of the top the veil leaves free
 } Cover;
 #define COVERS 24
 static Cover cover[COVERS];
@@ -494,14 +497,31 @@ static int scale_for(HWND h) {
     return s < 1 ? 1 : s;
 }
 
+// The veil's cloth: the cats' brown with a faint grid of lighter dots, in art pixels.
+static HBRUSH cloth_for(int s) {
+    static HBRUSH made[5];
+    if (s < 1) s = 1;
+    if (s > 4) s = 4;
+    if (made[s]) return made[s];
+    int n = 6 * s;
+    struct { BITMAPINFOHEADER h; DWORD px[24 * 24]; } dib = { { sizeof(BITMAPINFOHEADER), n, -n, 1, 32, BI_RGB, 0, 0, 0, 0, 0 }, { 0 } };
+    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+        int ax = x / s, ay = y / s;
+        bool dot = (ay == 0 && ax == 0) || (ay == 3 && ax == 3);
+        dib.px[y * n + x] = dot ? 0x5F4C43 : 0x54423A;
+    }
+    made[s] = CreateDIBPatternBrushPt(&dib, DIB_RGB_COLORS);
+    return made[s];
+}
 static LRESULT CALLBACK veil_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     Cover *c = (Cover *)GetWindowLongPtrW(h, GWLP_USERDATA);
     switch (m) {
     case WM_PAINT: {
         PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
         RECT r; GetClientRect(h, &r);
-        HBRUSH b = CreateSolidBrush(RGB(0x54, 0x42, 0x3A));
-        FillRect(dc, &r, b); DeleteObject(b);
+        HBRUSH b = cloth_for(c ? c->cs : 2);
+        if (b) FillRect(dc, &r, b);
+        else { b = CreateSolidBrush(RGB(0x54, 0x42, 0x3A)); FillRect(dc, &r, b); DeleteObject(b); }
         int s = c ? c->cs : 2;
         while (s > 1 && (CARD_W * s > r.right - 16 || CARD_H * s > r.bottom - 16)) s--;
         if (CARD_W * s <= r.right && CARD_H * s <= r.bottom) {
@@ -521,8 +541,13 @@ static LRESULT CALLBACK veil_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSEACTIVATE: return MA_ACTIVATE;
     case WM_SETCURSOR: SetCursor(LoadCursor(0, IDC_HAND)); return TRUE;
-    case WM_CLOSE: return 0;                                   // Alt+F4 on the veil does nothing
-    case WM_SYSCOMMAND: if ((wp & 0xFFF0) == SC_CLOSE) return 0; break;
+    // Alt+F4 or minimizing while the veil has the keyboard acts on the covered window
+    case WM_CLOSE: if (c) PostMessageW(c->target, WM_SYSCOMMAND, SC_CLOSE, 0); return 0;
+    case WM_SYSKEYDOWN: if (wp == VK_F4) { if (c) PostMessageW(c->target, WM_SYSCOMMAND, SC_CLOSE, 0); return 0; } break;
+    case WM_SYSCOMMAND:
+        if ((wp & 0xFFF0) == SC_CLOSE) { if (c) PostMessageW(c->target, WM_SYSCOMMAND, SC_CLOSE, 0); return 0; }
+        if ((wp & 0xFFF0) == SC_MINIMIZE) { if (c) ShowWindowAsync(c->target, SW_MINIMIZE); return 0; }
+        break;
     }
     return DefWindowProcW(h, m, wp, lp);
 }
@@ -545,14 +570,24 @@ static void cover_place(Cover *c, bool force) {
     int w = r.right - r.left, h = r.bottom - r.top;
     bool moved = force || memcmp(&r, &c->at, sizeof r);
     c->at = r;
-    // the cat: on the top edge, two thirds of the way across, or just inside if the edge is off screen
+    // the title bar stays free: where the window's own content starts, and at least
+    // the height of a title bar, for apps that draw their own (Chrome, Discord, Spotify)
+    UINT dpi = GetDpiForWindow(c->target); if (!dpi) dpi = 96;
+    int gap = MulDiv(34, (int)dpi, 96);
+    RECT cr; POINT o = { 0, 0 };
+    if (GetClientRect(c->target, &cr) && ClientToScreen(c->target, &o) && o.y - r.top > gap && o.y - r.top < h / 3) gap = o.y - r.top;
+    if (gap > h / 3) gap = h / 3;
+    if (gap != c->gap) { c->gap = gap; moved = true; }
+    // the cat: on the top edge, two thirds of the way across, or just inside if the edge is off screen,
+    // and never on the minimize, maximize and close buttons at the right
     int cw = CAT_W * c->cs, edge = CAT_EDGE * c->cs;
+    int buttons = MulDiv(150, (int)dpi, 96);
     MONITORINFO mi = { sizeof mi };
     GetMonitorInfoW(MonitorFromWindow(c->target, MONITOR_DEFAULTTONEAREST), &mi);
     int line = r.top;
     if (line - edge < mi.rcWork.top) line = mi.rcWork.top + edge;
     int x = r.left + w * 2 / 3 - cw / 2;
-    if (x + cw > r.right) x = r.right - cw;
+    if (x + cw > r.right - buttons) x = r.right - buttons - cw;
     if (x < r.left) x = r.left;
     c->cat_x = x; c->cat_y = line - edge;
     // keep the order: cat, veil, target
@@ -563,7 +598,7 @@ static void cover_place(Cover *c, bool force) {
         HWND after = prev ? prev : top ? HWND_TOPMOST : HWND_TOP;
         if (prev && !top && (GetWindowLongW(prev, GWL_EXSTYLE) & WS_EX_TOPMOST)) after = HWND_TOP;
         SetWindowPos(c->cat, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        SetWindowPos(c->veil, c->cat, r.left, r.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(c->veil, c->cat, r.left, r.top + c->gap, w, h - c->gap, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         if (moved) InvalidateRect(c->veil, 0, FALSE);
     }
 }
@@ -616,9 +651,14 @@ static void cover_end(Cover *c, bool at_once) {
 }
 
 // Take the keyboard away from a covered window that just came to the front.
+// Not while a mouse button is down: you may be dragging the title bar, resizing,
+// or pressing minimize or close, and that should finish first.
+static bool mouse_held(void) {
+    return (GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000;
+}
 static void take_focus(Cover *c) {
     HWND fg = GetForegroundWindow();
-    if (fg != c->target) return;
+    if (fg != c->target || mouse_held()) return;
     DWORD them = GetWindowThreadProcessId(fg, 0), me = GetCurrentThreadId();
     bool joined = them != me && AttachThreadInput(me, them, TRUE);
     SetForegroundWindow(c->veil);
@@ -637,6 +677,7 @@ static bool blocking_now;
 static BOOL CALLBACK scan_one(HWND h, LPARAM lp) {
     (void)lp;
     if (!real_window(h)) return TRUE;
+    if (GetWindow(h, GW_OWNER)) return TRUE;                 // dialogs, like "save before closing?", stay usable
     const char *id = window_app(h);
     if (!id[0] || shell_app(id) || !app_blocks(id)) return TRUE;
     Cover *c = cover_of(h);

@@ -6,6 +6,8 @@ Anotas lo que tienes que hacer hoy (o lo traes de Canvas o de tu calendario), el
 
 [Read in English](README.md)
 
+El gato tapa lo de adentro de la ventana, pero deja libre la barra de arriba: puedes moverla, cambiarle el tamaño, minimizarla o cerrarla cuando quieras.
+
 ## Cómo recuperas tus apps
 
 Cada tarea dice cómo cuenta como hecha:

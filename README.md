@@ -6,6 +6,8 @@ You write down what you have to do today (or bring it in from Canvas or your cal
 
 [Leer en español](README.es.md)
 
+The cat covers what is inside the window but leaves the title bar free: you can still move it, resize it, minimize it or close it whenever you want.
+
 ## How you get your apps back
 
 Each task says how it counts as done:

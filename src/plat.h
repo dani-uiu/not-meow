@@ -50,8 +50,8 @@ void app_save_now(void);
 // What the overlays need.
 bool app_blocking(void);
 bool app_blocks(const char *app_id);
-#define CARD_W 210
-#define CARD_H 96
+#define CARD_W 236
+#define CARD_H 112
 void app_card(Canvas *c);                  // the note in the middle of a covered window
 void app_poked(void);                      // someone clicked a covered window
 

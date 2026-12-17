@@ -295,13 +295,27 @@ void plat_choose_path(int purpose, bool folder) {
 
 // ---- the cat on blocked windows --------------------------------------------------------------
 // Each covered window gets a veil (a dim sheet with a note in the middle) and the
-// cat lying on its top edge, both kept just in front of it.
-@interface Veil : NSWindow @end
+// cat lying on its top edge, both kept just in front of it. The veil leaves the
+// title bar and the edges free, so you can still close, minimize, move and resize
+// the window. Only what is inside stays hidden.
+static NSRunningApplication *covered_app(int slot);
+@interface Veil : NSWindow { @public int slot; } @end
 @implementation Veil
 - (BOOL)canBecomeKeyWindow { return YES; }
 - (BOOL)canBecomeMainWindow { return NO; }
-- (void)keyDown:(NSEvent *)e { (void)e; }                       // keys go nowhere
-- (BOOL)performKeyEquivalent:(NSEvent *)e { (void)e; return YES; }
+- (void)keyDown:(NSEvent *)e { (void)e; }                       // typing goes nowhere
+// Command-Q quits the covered app; Command-W, -M and -H put it away.
+- (BOOL)performKeyEquivalent:(NSEvent *)e {
+    NSEventModifierFlags f = e.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+    NSString *k = e.charactersIgnoringModifiers.lowercaseString;
+    if (f == NSEventModifierFlagCommand && k.length == 1) {
+        NSRunningApplication *a = covered_app(slot);
+        unichar ch = [k characterAtIndex:0];
+        if (a && ch == 'q') [a terminate];
+        else if (a && (ch == 'w' || ch == 'm' || ch == 'h')) [a hide];
+    }
+    return YES;
+}
 @end
 @interface CatPanel : NSPanel @end
 @implementation CatPanel
@@ -348,6 +362,28 @@ static NSString *app_of(pid_t pid) {
     return b;
 }
 
+static NSRunningApplication *covered_app(int slot) {
+    if (slot < 0 || slot >= COVERS || !cover[slot].used) return nil;
+    return [NSRunningApplication runningApplicationWithProcessIdentifier:cover[slot].pid];
+}
+// The veil's cloth: the cats' brown with a faint grid of lighter dots.
+static NSColor *cloth(void) {
+    static NSColor *made;
+    if (made) return made;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:12 pixelsHigh:12 bitsPerSample:8 samplesPerPixel:4
+                                                                      hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:12 * 4 bitsPerPixel:32];
+    unsigned char *px = rep.bitmapData;
+    for (int y = 0; y < 12; y++) for (int x = 0; x < 12; x++) {
+        bool dot = (y < 2 && x < 2) || (y >= 6 && y < 8 && x >= 6 && x < 8);
+        unsigned char *p = px + (y * 12 + x) * 4;
+        p[0] = dot ? 0x5F : 0x54; p[1] = dot ? 0x4C : 0x42; p[2] = dot ? 0x43 : 0x3A; p[3] = 255;
+    }
+    NSImage *img = [[NSImage alloc] initWithSize:NSMakeSize(12, 12)];
+    [img addRepresentation:rep];
+    made = [NSColor colorWithPatternImage:img];
+    return made;
+}
+
 static void card_show(int i) {
     app_card(&card_art);
     show_in(card_view[i].layer, &card_art);
@@ -359,7 +395,11 @@ static void cover_draw_cat(int i) {
 static void cover_place(int i, CGRect r) {
     CoverInfo *c = &cover[i];
     c->at = r;
-    NSRect v = to_cocoa(r);
+    // the title bar stays free (the traffic lights, and tabs in apps that draw their own),
+    // and a few points at the sides and the bottom so the edges can still be dragged
+    CGFloat gap = 32, side = 4;
+    if (gap > r.size.height / 3) gap = r.size.height / 3;
+    NSRect v = to_cocoa(CGRectMake(r.origin.x + side, r.origin.y + gap, r.size.width - 2 * side, r.size.height - gap - side));
     if (c->veil_up) {
         [veil_win[i] setFrame:v display:NO];
         int s = c->cs;
@@ -377,7 +417,8 @@ static void cover_place(int i, CGRect r) {
     if (line - edge < work_top) line = work_top + edge;
     CGFloat x = r.origin.x + r.size.width * 2 / 3 - cw / 2.0;
     if (x + cw > CGRectGetMaxX(r)) x = CGRectGetMaxX(r) - cw;
-    if (x < r.origin.x) x = r.origin.x;
+    if (x < r.origin.x + 80) x = r.origin.x + 80;                     // off the close, minimize and zoom buttons
+    if (x + cw > CGRectGetMaxX(r)) x = CGRectGetMaxX(r) - cw;
     [cat_win[i] setFrame:to_cocoa(CGRectMake(x, line - edge, cw, ch)) display:NO];
 }
 static void cover_stack(int i) {
@@ -391,7 +432,8 @@ static void make_windows(int i) {
     if (veil_win[i]) return;
     Veil *v = [[Veil alloc] initWithContentRect:NSMakeRect(0, 0, 10, 10) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     v.releasedWhenClosed = NO; v.hasShadow = NO; v.opaque = NO;
-    v.backgroundColor = [NSColor colorWithSRGBRed:0x54 / 255.0 green:0x42 / 255.0 blue:0x3A / 255.0 alpha:1];
+    v.backgroundColor = cloth();
+    v->slot = i;
     v.alphaValue = 0.93;
     v.collectionBehavior = NSWindowCollectionBehaviorIgnoresCycle | NSWindowCollectionBehaviorFullScreenAuxiliary;
     PokeView *pv = [[PokeView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)]; pv->slot = i;
@@ -434,6 +476,9 @@ static void cover_end(int i, bool at_once) {
 
 // Take the keyboard away from a covered app that just came to the front.
 static void take_focus(void) {
+    // not while a mouse button is down: you may be dragging the title bar, resizing,
+    // or pressing close or minimize, and that should finish first
+    if (NSEvent.pressedMouseButtons) return;
     NSRunningApplication *f = NSWorkspace.sharedWorkspace.frontmostApplication;
     if (!f || f.processIdentifier == getpid()) return;
     for (int i = 0; i < COVERS; i++) if (cover[i].used && cover[i].veil_up && cover[i].pid == f.processIdentifier) {
@@ -461,6 +506,14 @@ static void scan(void) {
         if (pid == me || [d[(id)kCGWindowLayer] intValue] != 0 || [d[(id)kCGWindowAlpha] doubleValue] < .05) continue;
         CGRect b;
         if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)d[(id)kCGWindowBounds], &b) || b.size.width < 120 || b.size.height < 80) continue;
+        // a sheet or dialog sitting inside a bigger window of the same app (like "save before closing?") stays usable
+        bool inner = false;
+        for (NSDictionary *o in list) {
+            if (o == d || [o[(id)kCGWindowOwnerPID] intValue] != pid || [o[(id)kCGWindowLayer] intValue] != 0) continue;
+            CGRect ob;
+            if (CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)o[(id)kCGWindowBounds], &ob) && CGRectContainsRect(ob, b) && !CGRectEqualToRect(ob, b)) { inner = true; break; }
+        }
+        if (inner) continue;
         NSString *bid = app_of(pid);
         if (!bid.length || shell_app(bid) || !app_blocks(bid.UTF8String)) continue;
         CGWindowID wid = [d[(id)kCGWindowNumber] unsignedIntValue];
