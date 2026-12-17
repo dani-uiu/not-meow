@@ -10,13 +10,17 @@ typedef uint8_t u8;
 
 typedef struct { int w, h; u32 *px; } Canvas;
 
-#define INK    0xFF54423Au   // the cats' outline brown, used for text and lines
-#define CREAM  0xFFFBF6EAu
-#define PAPER  0xFFF3EBDCu
-#define SHADOW 0xFFDDD3C3u
-#define ACCENT 0xFFD9604Fu
-#define GOOD   0xFF57835Cu
-#define MUTED  0xFF8C7F78u
+// Interface colours, all from the Not Meow palette (tools/paleta.py).
+#define INK    0xFF543A42u   // contorno: the cats' outline, used for text and lines
+#define CREAM  0xFFFBF6EAu   // nata
+#define PAPER  0xFFF3ECDFu   // papel
+#define SHADOW 0xFFE0D5C5u   // hueso
+#define ACCENT 0xFFDC6250u   // acento
+#define DANGER 0xFFA8433Au   // peligro
+#define GOOD   0xFF5C8A5Cu   // hoja
+#define MUTED  0xFF7A6870u   // ciruela
+#define WHITE  0xFFFFFDF8u   // blanco
+#define NIGHT  0xFF1F1A24u   // noche
 
 Canvas canvas_new(int w, int h);
 void canvas_free(Canvas *c);

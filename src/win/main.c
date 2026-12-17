@@ -500,13 +500,13 @@ static LRESULT CALLBACK veil_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {
         PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
         RECT r; GetClientRect(h, &r);
-        HBRUSH b = CreateSolidBrush(RGB(0x54, 0x42, 0x3A));
+        HBRUSH b = CreateSolidBrush(RGB(0x54, 0x3A, 0x42));   // INK
         FillRect(dc, &r, b); DeleteObject(b);
         int s = c ? c->cs : 2;
         while (s > 1 && (CARD_W * s > r.right - 16 || CARD_H * s > r.bottom - 16)) s--;
         if (CARD_W * s <= r.right && CARD_H * s <= r.bottom) {
             app_card(&card_art);
-            for (int i = 0; i < CARD_W * CARD_H; i++) if (!(card_art.px[i] >> 24)) card_art.px[i] = 0xFF54423Au;
+            for (int i = 0; i < CARD_W * CARD_H; i++) if (!(card_art.px[i] >> 24)) card_art.px[i] = INK;
             BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), CARD_W, -CARD_H, 1, 32, BI_RGB, 0, 0, 0, 0, 0 }, { { 0 } } };
             SetStretchBltMode(dc, COLORONCOLOR);
             StretchDIBits(dc, (r.right - CARD_W * s) / 2, (r.bottom - CARD_H * s) / 2, CARD_W * s, CARD_H * s, 0, 0, CARD_W, CARD_H, card_art.px, &bi, DIB_RGB_COLORS, SRCCOPY);

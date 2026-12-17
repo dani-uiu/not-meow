@@ -359,7 +359,7 @@ static void home(i64 now) {
         if (ry + 28 < top || ry > top + list_h) continue;
         bool over = ui.in->mx >= 8 && ui.in->mx < APP_W - 8 && ui.in->my >= ry && ui.in->my < ry + 27 && ui.in->my >= top && ui.in->my < top + list_h;
         bool counts = task_counts(&M, t, now);
-        u32 bg = t->state != ST_PENDING ? PAPER : over ? 0xFFFFFFFFu : CREAM;
+        u32 bg = t->state != ST_PENDING ? PAPER : over ? WHITE : CREAM;
         rect(c, 9, ry + 1, APP_W - 18, 25, bg);
         frame(c, 8, ry, APP_W - 16, 27, t->state == ST_PENDING ? INK : SHADOW);
         if (counts) rect(c, 9, ry + 1, 3, 25, ACCENT);
@@ -607,7 +607,7 @@ static void cal_screen(i64 now) {
         if (ry - ui.scroll < 36) continue;
         bool over = hit(8, ry, APP_W - 16, 24);
         if (over) ui.hand = true;
-        rect(ui.c, 9, ry + 1 - ui.scroll, APP_W - 18, 22, over ? 0xFFFFFFFFu : CREAM);
+        rect(ui.c, 9, ry + 1 - ui.scroll, APP_W - 18, 22, over ? WHITE : CREAM);
         frame(ui.c, 8, ry - ui.scroll, APP_W - 16, 24, INK);
         text(ui.c, text_fit(b, APP_W - 30, tb, sizeof tb), 14, ry + 3 - ui.scroll, INK);
         text(ui.c, w, 14, ry + 13 - ui.scroll, MUTED);
@@ -777,9 +777,9 @@ static void witness_screen(i64 now) {
     if (qrcodegen_encodeText(link, tmp, qr, qrcodegen_Ecc_LOW, 1, 10, qrcodegen_Mask_AUTO, true)) {
         int n = qrcodegen_getSize(qr), px = n <= 37 ? 3 : 2, size = (n + 4) * px;
         int x0 = (APP_W - size) / 2, y0 = y;
-        rect(ui.c, x0, y0, size, size, 0xFFFFFFFFu);
+        rect(ui.c, x0, y0, size, size, WHITE);
         for (int yy = 0; yy < n; yy++) for (int xx = 0; xx < n; xx++)
-            if (qrcodegen_getModule(qr, xx, yy)) rect(ui.c, x0 + (xx + 2) * px, y0 + (yy + 2) * px, px, px, 0xFF000000u);
+            if (qrcodegen_getModule(qr, xx, yy)) rect(ui.c, x0 + (xx + 2) * px, y0 + (yy + 2) * px, px, px, NIGHT);
         y += size + 4;
     }
     // the key in groups of four, for typing by hand

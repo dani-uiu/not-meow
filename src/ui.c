@@ -31,9 +31,9 @@ bool button(int x, int y, int w, int h, const char *lab, int style) {
     bool over = hit(x, y, w, h), down = over && ui.in->down;
     if (over) ui.hand = true;
     int yy = y - ui.scroll + (down ? 1 : 0);
-    u32 face = style == B_MAIN ? ACCENT : style == B_DANGER ? 0xFFB7493Cu : style == B_QUIET ? PAPER : CREAM;
+    u32 face = style == B_MAIN ? ACCENT : style == B_DANGER ? DANGER : style == B_QUIET ? PAPER : CREAM;
     u32 ink = style == B_MAIN || style == B_DANGER ? CREAM : INK;
-    if (over && !down) face = mix(face, 0xFFFFFFFFu, style == B_MAIN || style == B_DANGER ? 0.12f : 0.4f);
+    if (over && !down) face = mix(face, WHITE, style == B_MAIN || style == B_DANGER ? 0.12f : 0.4f);
     if (style != B_QUIET || over) {
         rect(ui.c, x + 1, yy + 1, w - 2, h - 2, face);
         frame(ui.c, x, yy, w, h, INK);
@@ -76,7 +76,7 @@ bool field(int id, int x, int y, int w, char *buf, int cap, const char *hint, bo
         if (in->key == KEY_ESC) ui.focus_next = 0;
     }
     int yy = y - ui.scroll;
-    rect(ui.c, x + 1, yy + 1, w - 2, h - 2, focused ? 0xFFFFFFFFu : CREAM);
+    rect(ui.c, x + 1, yy + 1, w - 2, h - 2, focused ? WHITE : CREAM);
     frame(ui.c, x, yy, w, h, focused ? ACCENT : INK);
     char shown[600];
     if (secret && buf[0]) {
@@ -121,7 +121,7 @@ bool chips(int x, int y, const char **labels, int n, int *sel) {
         bool on = *sel == i, over = hit(x, y, w, 15);
         if (over) ui.hand = true;
         int yy = y - ui.scroll;
-        rect(ui.c, x + 1, yy + 1, w - 2, 13, on ? INK : over ? 0xFFFFFFFFu : CREAM);
+        rect(ui.c, x + 1, yy + 1, w - 2, 13, on ? INK : over ? WHITE : CREAM);
         frame(ui.c, x, yy, w, 15, INK);
         text(ui.c, labels[i], x + 6, yy + 4, on ? CREAM : INK);
         if (over && ui.in->pressed && !on) { *sel = i; changed = true; }

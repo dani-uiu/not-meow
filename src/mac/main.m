@@ -391,7 +391,7 @@ static void make_windows(int i) {
     if (veil_win[i]) return;
     Veil *v = [[Veil alloc] initWithContentRect:NSMakeRect(0, 0, 10, 10) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     v.releasedWhenClosed = NO; v.hasShadow = NO; v.opaque = NO;
-    v.backgroundColor = [NSColor colorWithSRGBRed:0x54 / 255.0 green:0x42 / 255.0 blue:0x3A / 255.0 alpha:1];
+    v.backgroundColor = [NSColor colorWithSRGBRed:0x54 / 255.0 green:0x3A / 255.0 blue:0x42 / 255.0 alpha:1];
     v.alphaValue = 0.93;
     v.collectionBehavior = NSWindowCollectionBehaviorIgnoresCycle | NSWindowCollectionBehaviorFullScreenAuxiliary;
     PokeView *pv = [[PokeView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)]; pv->slot = i;
