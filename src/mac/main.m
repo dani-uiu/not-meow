@@ -397,7 +397,7 @@ static void cover_place(int i, CGRect r) {
     c->at = r;
     // the title bar stays free (the traffic lights, and tabs in apps that draw their own),
     // and a few points at the sides and the bottom so the edges can still be dragged
-    CGFloat gap = 32, side = 4;
+    CGFloat gap = 28, side = 4;
     if (gap > r.size.height / 3) gap = r.size.height / 3;
     NSRect v = to_cocoa(CGRectMake(r.origin.x + side, r.origin.y + gap, r.size.width - 2 * side, r.size.height - gap - side));
     if (c->veil_up) {
