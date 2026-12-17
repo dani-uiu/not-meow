@@ -35,15 +35,26 @@ jobs:
           Stop-Process $srv -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "self test failed: $($p.ExitCode)" }
       - name: Cover Notepad and take pictures
-        shell: powershell   # Windows PowerShell: its System.Drawing takes CaptureBlt, which also catches see-through windows
+        shell: powershell
         run: |
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public static class Grab {
+            [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+            [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, int op);
+          }
+          "@
+          [Grab]::SetProcessDPIAware() | Out-Null
           function Shot($name) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
             $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $op = [System.Drawing.CopyPixelOperation]::SourceCopy -bor [System.Drawing.CopyPixelOperation]::CaptureBlt
-            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size, $op)
+            $hd = $g.GetHdc(); $sd = [Grab]::GetDC([IntPtr]::Zero)
+            [Grab]::BitBlt($hd, 0, 0, $b.Width, $b.Height, $sd, $b.X, $b.Y, 0x40CC0020) | Out-Null  # SRCCOPY | CAPTUREBLT
+            [Grab]::ReleaseDC([IntPtr]::Zero, $sd) | Out-Null; $g.ReleaseHdc($hd); $g.Dispose()
             $bmp.Save("$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
             $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
             $ps = New-Object System.Drawing.Imaging.EncoderParameters 1
@@ -96,7 +107,7 @@ jobs:
           echo "Tarea pendiente" > /tmp/notas.txt
           open -a TextEdit /tmp/notas.txt
           sleep 4
-          NOTMEOW_DIR=$PWD/ci-demo NOTMEOW_DEMO=1 "build/Not Meow.app/Contents/MacOS/NotMeow" &
+          NOTMEOW_DIR=$PWD/ci-demo NOTMEOW_DEMO=1 "build/Not Meow.app/Contents/MacOS/NotMeow" --login &
           sleep 5
           screencapture -x mac-1.png
           sleep 6
