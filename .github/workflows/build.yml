@@ -35,7 +35,7 @@ jobs:
           Stop-Process $srv -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "self test failed: $($p.ExitCode)" }
       - name: Cover Notepad and take pictures
-        shell: pwsh
+        shell: powershell   # Windows PowerShell: its System.Drawing takes CaptureBlt, which also catches see-through windows
         run: |
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
           function Shot($name) {
