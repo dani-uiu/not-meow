@@ -32,17 +32,18 @@ bool button(int x, int y, int w, int h, const char *lab, int style) {
     bool over = hit(x, y, w, h), down = over && ui.in->down;
     if (over) ui.hand = true;
     int yy = y - ui.scroll;
-    u32 face = style == B_MAIN ? ACCENT : style == B_DANGER ? 0xFFB7493Cu : style == B_QUIET ? CREAM : CREAM;
+    u32 face = style == B_MAIN ? ACCENT : style == B_DANGER ? DANGER : CREAM;
     bool strong = style == B_MAIN || style == B_DANGER;
     u32 ink = strong ? CREAM : INK;
-    if (over && !down) face = mix(face, 0xFFFFFFFFu, strong ? 0.12f : 0.5f);
+    u32 base = face;
+    if (over && !down) { if (!strong) face = WHITE; }
     if (style != B_QUIET) {
         box(ui.c, x, yy, w, h, face, INK);
         if (!down) {
-            rect(ui.c, x + 1, yy + h - 3, w - 2, 2, strong ? DARKER(face) : SHADOW);
-            hline(ui.c, x + 2, yy + 1, w - 4, LIGHTER(face));
+            rect(ui.c, x + 1, yy + h - 3, w - 2, 2, strong ? DARKER(base) : SHADOW);
+            hline(ui.c, x + 2, yy + 1, w - 4, over && strong ? WHITE : LIGHTER(base));
         }
-    } else if (over) box(ui.c, x, yy, w, h, face, 0);
+    } else if (over) box(ui.c, x, yy, w, h, WHITE, 0);
     char buf[256];
     const char *s = text_fit(lab, w - 8, buf, sizeof buf);
     int ty = yy + (h - (style == B_QUIET ? 7 : 9)) / 2 + (down ? 1 : 0);
@@ -81,8 +82,8 @@ bool field(int id, int x, int y, int w, char *buf, int cap, const char *hint, bo
         if (in->key == KEY_ESC) ui.focus_next = 0;
     }
     int yy = y - ui.scroll;
-    box(ui.c, x, yy, w, h, focused ? 0xFFFFFFFFu : FIELD, focused ? ACCENT : INK);
-    hline(ui.c, x + 1, yy + 1, w - 2, focused ? mix(ACCENT, 0xFFFFFFFFu, 0.7f) : SHADOW);   // a little inset
+    box(ui.c, x, yy, w, h, focused ? WHITE : FIELD, focused ? ACCENT : INK);
+    hline(ui.c, x + 1, yy + 1, w - 2, focused ? BLUSH : SHADOW);   // a little inset
     char shown[600];
     if (secret && buf[0]) {
         int n = 0; for (const char *p = buf; *p && n < 60; p++) if (((unsigned char)*p & 0xC0) != 0x80) shown[n++] = '*';
@@ -128,7 +129,7 @@ bool chips(int x, int y, const char **labels, int n, int *sel) {
         bool on = *sel == i, over = hit(x, y, w, 15);
         if (over) ui.hand = true;
         int yy = y - ui.scroll;
-        box(ui.c, x, yy, w, 15, on ? INK : over ? 0xFFFFFFFFu : CREAM, INK);
+        box(ui.c, x, yy, w, 15, on ? INK : over ? WHITE : CREAM, INK);
         if (!on) rect(ui.c, x + 1, yy + 12, w - 2, 2, SHADOW);
         text(ui.c, labels[i], x + 6, yy + 3, on ? CREAM : INK);
         if (over && ui.in->pressed && !on) { *sel = i; changed = true; }

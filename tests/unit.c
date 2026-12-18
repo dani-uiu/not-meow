@@ -99,11 +99,10 @@ static void test_streak(void) {
         i64 day = d0 + (i64)i * 86400;
         Task *t = task_add(&m); t->kind = KIND_TIME; t->minutes = 25; t->due = day;
         task_finish(&m, t, HOW_TIMER, day);
-        bool luna = day_roll(&m, day + 86400);
+        day_roll(&m, day + 86400);
         CHECK(m.s.streak == i + 1);
-        CHECK(luna == (i == 6));
     }
-    CHECK(m.s.luna && m.s.best_streak == 7);
+    CHECK(!m.s.luna && m.s.best_streak == 7);   // a streak no longer unlocks Luna: only the Konami code does
     // a forgotten focus block breaks it
     i64 day = d0 + 7 * 86400;
     Task *t = task_add(&m); t->kind = KIND_TIME; t->minutes = 25; t->due = day;
@@ -282,11 +281,23 @@ static void test_sprites(void) {
     for (int w = 0; w < WHO_N; w++) for (int a = 0; a < AN_N; a++) { const SprSet *s = spr_anim(w, a); CHECK(s && s->n > 0 && s->w > 0); }
     CHECK(spr_anim(WHO_MISIFUS, AN_ECHADO)->ay > 0);
     CHECK(spr_icon(IC_TIMER)->w > 0);
+    CHECK(spr_sit(WHO_MOLLY, EMO_SUENO)->w > 0 && spr_anim(WHO_HIGGS, AN_IRSE)->n == spr_anim(WHO_MISIFUS, AN_IRSE)->n);
+}
+
+static int konami_run(const int *k, int n) { int s = 0; for (int i = 0; i < n; i++) s = konami_feed(s, k[i]); return s; }
+static void test_konami(void) {
+    enum { U = KONAMI_UP, D = KONAMI_DOWN, L = KONAMI_LEFT, R = KONAMI_RIGHT, B = KONAMI_B, A = KONAMI_A, X = KONAMI_OTHER };
+    int ok[] = { U, U, D, D, L, R, L, R, B, A };          CHECK(konami_run(ok, 10) == KONAMI_DONE);
+    int extra_up[] = { U, U, U, U, D, D, L, R, L, R, B, A }; CHECK(konami_run(extra_up, 12) == KONAMI_DONE);
+    int noise[] = { X, B, A, U, U, D, D, L, R, L, R, B, A }; CHECK(konami_run(noise, 13) == KONAMI_DONE);
+    int wrong[] = { U, U, D, D, L, R, L, R, A, B };       CHECK(konami_run(wrong, 10) != KONAMI_DONE);
+    int broken[] = { U, U, D, X, D, L, R, L, R, B, A };   CHECK(konami_run(broken, 11) != KONAMI_DONE);
+    int restart[] = { U, U, D, D, L, U, U, D, D, L, R, L, R, B, A }; CHECK(konami_run(restart, 15) == KONAMI_DONE);
 }
 
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
-    test_totp(); test_rules(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites();
+    test_totp(); test_rules(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

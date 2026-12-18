@@ -102,8 +102,22 @@ int main(void) {
         Canvas card = canvas_new(CARD_W, CARD_H); app_card(&card);
         snprintf(n, sizeof n, "14-nota-%s", sfx); save(&card, n, 3);
         canvas_free(&card);
+        // the Konami code from the home screen opens Luna
+        app_debug_screen(0, 0);
+        int keys[] = { KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, 'b', 'a' };
+        for (int k = 0; k < 10; k++) {
+            Input key = none();
+            if (keys[k] < 32) key.key = keys[k]; else key.text[0] = (char)keys[k];
+            app_frame(&c, &key);
+        }
+        app_frame(&c, &in);
+        snprintf(n, sizeof n, "16-konami-%s", sfx); save(&c, n, 2);
+        app_debug_screen(3, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "17-ajustes-con-luna-%s", sfx); save(&c, n, 2);
     }
-    for (int who = 0; who < 3; who++) {
+    int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY };
+    for (int wi = 0; wi < 5; wi++) {
+        int who = whos[wi];
         m->s.who = who;
         Canvas cat = canvas_new(CAT_W * 4, CAT_H);
         int anims[] = { AN_LLEGAR, AN_ECHADO, AN_MOLESTO, AN_DORMIDO };

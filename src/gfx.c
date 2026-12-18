@@ -95,3 +95,16 @@ int text_wrap(Canvas *c, const char *s, int x, int y, int w, u32 v, int max_line
     }
     return lines;
 }
+
+// One step darker or lighter inside the palette, so button edges stay on it.
+u32 darker(u32 v) {
+    if (v == ACCENT) return DANGER;
+    if (v == WHITE || v == CREAM) return SHADOW;
+    if (v == PAPER || v == SHADOW) return MUTED;
+    return INK;
+}
+u32 lighter(u32 v) {
+    if (v == ACCENT) return BLUSH;
+    if (v == DANGER) return ACCENT;
+    return WHITE;
+}

@@ -421,6 +421,8 @@ static LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
         if (wp == VK_UP) in.key = KEY_UP;
         else if (wp == VK_DOWN) in.key = KEY_DOWN;
+        else if (wp == VK_LEFT) in.key = KEY_LEFT;
+        else if (wp == VK_RIGHT) in.key = KEY_RIGHT;
         main_dirty = true;
         return 0;
     case WM_CHAR: {
@@ -497,7 +499,7 @@ static int scale_for(HWND h) {
     return s < 1 ? 1 : s;
 }
 
-// The veil's cloth: the cats' brown with a faint grid of lighter dots, in art pixels.
+// The veil's cloth: the outline colour (contorno) with a faint grid of darker dots (sombra), in art pixels.
 static HBRUSH cloth_for(int s) {
     static HBRUSH made[5];
     if (s < 1) s = 1;
@@ -508,7 +510,7 @@ static HBRUSH cloth_for(int s) {
     for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
         int ax = x / s, ay = y / s;
         bool dot = (ay == 0 && ax == 0) || (ay == 3 && ax == 3);
-        dib.px[y * n + x] = dot ? 0x5F4C43 : 0x54423A;
+        dib.px[y * n + x] = dot ? 0x34283A : 0x543A42;   // sombra dots on contorno
     }
     made[s] = CreateDIBPatternBrushPt(&dib, DIB_RGB_COLORS);
     return made[s];
@@ -521,12 +523,12 @@ static LRESULT CALLBACK veil_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         RECT r; GetClientRect(h, &r);
         HBRUSH b = cloth_for(c ? c->cs : 2);
         if (b) FillRect(dc, &r, b);
-        else { b = CreateSolidBrush(RGB(0x54, 0x42, 0x3A)); FillRect(dc, &r, b); DeleteObject(b); }
+        else { b = CreateSolidBrush(RGB(0x54, 0x3A, 0x42)); FillRect(dc, &r, b); DeleteObject(b); }   // INK
         int s = c ? c->cs : 2;
         while (s > 1 && (CARD_W * s > r.right - 16 || CARD_H * s > r.bottom - 16)) s--;
         if (CARD_W * s <= r.right && CARD_H * s <= r.bottom) {
             app_card(&card_art);
-            for (int i = 0; i < CARD_W * CARD_H; i++) if (!(card_art.px[i] >> 24)) card_art.px[i] = 0xFF54423Au;
+            for (int i = 0; i < CARD_W * CARD_H; i++) if (!(card_art.px[i] >> 24)) card_art.px[i] = INK;
             BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), CARD_W, -CARD_H, 1, 32, BI_RGB, 0, 0, 0, 0, 0 }, { { 0 } } };
             SetStretchBltMode(dc, COLORONCOLOR);
             StretchDIBits(dc, (r.right - CARD_W * s) / 2, (r.bottom - CARD_H * s) / 2, CARD_W * s, CARD_H * s, 0, 0, CARD_W, CARD_H, card_art.px, &bi, DIB_RGB_COLORS, SRCCOPY);

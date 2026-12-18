@@ -245,6 +245,8 @@ static void add_text(const char *u8) {
     if (ch == 27) { in.key = KEY_ESC; return; }
     if (ch == NSUpArrowFunctionKey) { in.key = KEY_UP; return; }
     if (ch == NSDownArrowFunctionKey) { in.key = KEY_DOWN; return; }
+    if (ch == NSLeftArrowFunctionKey) { in.key = KEY_LEFT; return; }
+    if (ch == NSRightArrowFunctionKey) { in.key = KEY_RIGHT; return; }
     if (ch < 32 || (ch >= 0xF700 && ch <= 0xF8FF)) return;          // other function keys
     if (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) return;
     add_text(s.UTF8String);
@@ -366,7 +368,7 @@ static NSRunningApplication *covered_app(int slot) {
     if (slot < 0 || slot >= COVERS || !cover[slot].used) return nil;
     return [NSRunningApplication runningApplicationWithProcessIdentifier:cover[slot].pid];
 }
-// The veil's cloth: the cats' brown with a faint grid of lighter dots.
+// The veil's cloth: the outline colour (contorno) with a faint grid of darker dots (sombra).
 static NSColor *cloth(void) {
     static NSColor *made;
     if (made) return made;
@@ -376,7 +378,7 @@ static NSColor *cloth(void) {
     for (int y = 0; y < 12; y++) for (int x = 0; x < 12; x++) {
         bool dot = (y < 2 && x < 2) || (y >= 6 && y < 8 && x >= 6 && x < 8);
         unsigned char *p = px + (y * 12 + x) * 4;
-        p[0] = dot ? 0x5F : 0x54; p[1] = dot ? 0x4C : 0x42; p[2] = dot ? 0x43 : 0x3A; p[3] = 255;
+        p[0] = dot ? 0x34 : 0x54; p[1] = dot ? 0x28 : 0x3A; p[2] = dot ? 0x3A : 0x42; p[3] = 255;   // sombra dots on contorno
     }
     NSImage *img = [[NSImage alloc] initWithSize:NSMakeSize(12, 12)];
     [img addRepresentation:rep];

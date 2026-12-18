@@ -31,7 +31,7 @@ const char *plat_self_id(void);            // our own app id, so nobody blocks N
 // ---- provided by app.c -------------------------------------------------------
 #define APP_W 300
 #define APP_H 400
-enum { KEY_NONE, KEY_BACK, KEY_ENTER, KEY_TAB, KEY_ESC, KEY_UP, KEY_DOWN };
+enum { KEY_NONE, KEY_BACK, KEY_ENTER, KEY_TAB, KEY_ESC, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT };
 typedef struct {
     int mx, my;                // art pixels, inside the main window
     bool down, pressed;        // button held / went down this frame

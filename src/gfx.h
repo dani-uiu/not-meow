@@ -10,20 +10,28 @@ typedef uint8_t u8;
 
 typedef struct { int w, h; u32 *px; } Canvas;
 
-#define INK    0xFF54423Au   // the cats' outline brown, used for text and lines
-#define CREAM  0xFFFBF6EAu
-#define PAPER  0xFFF3EBDCu
-#define SHADOW 0xFFDDD3C3u
-#define ACCENT 0xFFD9604Fu
-#define GOOD   0xFF57835Cu
-#define MUTED  0xFF8C7F78u
-#define HEAD   0xFFE9DBC4u   // the bands at the top and bottom of the window
-#define FIELD  0xFFFFFCF6u   // inside a text field
-#define DOT    0xFFE9E0CFu   // the faint dots on the paper
+// Interface colours, all from the Not Meow palette (tools/paleta.py).
+#define INK    0xFF543A42u   // contorno: the cats' outline, used for text and lines
+#define CREAM  0xFFFBF6EAu   // nata
+#define PAPER  0xFFF3ECDFu   // papel
+#define SHADOW 0xFFE0D5C5u   // hueso
+#define ACCENT 0xFFDC6250u   // acento
+#define DANGER 0xFFA8433Au   // peligro
+#define GOOD   0xFF5C8A5Cu   // hoja
+#define MUTED  0xFF7A6870u   // ciruela
+#define WHITE  0xFFFFFDF8u   // blanco
+#define NIGHT  0xFF1F1A24u   // noche
+#define HEAD   SHADOW        // hueso: the bands at the top and bottom of the window
+#define FIELD  CREAM         // nata: inside a text field
+#define DOT    SHADOW        // hueso: the faint dots on the paper
+#define VANILLA 0xFFFCE4C2u  // vainilla: the icon tile of a task that counts
+#define BLUSH  0xFFF2A4A4u   // oreja: the light edge of a red button
 
-// Lighter or darker versions of a colour, for button edges.
-#define DARKER(v) mix((v), INK, 0.35f)
-#define LIGHTER(v) mix((v), 0xFFFFFFFFu, 0.35f)
+// The palette colour one step darker or lighter, for button edges.
+u32 darker(u32 v);
+u32 lighter(u32 v);
+#define DARKER(v) darker(v)
+#define LIGHTER(v) lighter(v)
 
 Canvas canvas_new(int w, int h);
 void canvas_free(Canvas *c);

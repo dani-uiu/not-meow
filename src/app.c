@@ -282,6 +282,22 @@ static struct { char name[48], secret[40], test[16]; int stage; bool tested; } w
 static AppRef running[64]; static int nrunning;
 static char code_in[16]; static int confirm_delete; static uint32_t exit_since; static bool exit_then_quit;
 static bool luna_pending;
+static int konami_step;
+
+// Up up down down left right left right B A, anywhere outside a text field.
+static void konami(const Input *in) {
+    if (ui.focus) { konami_step = 0; return; }
+    int k = in->key == KEY_UP ? KONAMI_UP : in->key == KEY_DOWN ? KONAMI_DOWN : in->key == KEY_LEFT ? KONAMI_LEFT
+          : in->key == KEY_RIGHT ? KONAMI_RIGHT : in->key ? KONAMI_OTHER : -1;
+    if (k >= 0) konami_step = konami_feed(konami_step, k);
+    for (const char *t = in->text; *t && konami_step < KONAMI_DONE; t++)
+        konami_step = konami_feed(konami_step, (*t | 32) == 'b' ? KONAMI_B : (*t | 32) == 'a' ? KONAMI_A : KONAMI_OTHER);
+    if (konami_step == KONAMI_DONE) {
+        konami_step = 0;
+        if (!M.s.luna) { M.s.luna = true; M.s.luna_seen = true; changed(); }
+        go(S_LUNA);
+    }
+}
 
 static void go(int s) {
     screen = s; ui.scroll = 0; ui.focus = ui.focus_next = 0; confirm_delete = 0;
@@ -314,8 +330,8 @@ static const char *free_name(int f) {
 // The band at the top of every screen but the first.
 static void band(int y, int h, bool bottom_edge) {
     rect(ui.c, 0, y, APP_W, h, HEAD);
-    if (bottom_edge) { hline(ui.c, 0, y + h, APP_W, mix(HEAD, INK, 0.45f)); hline(ui.c, 0, y + h + 1, APP_W, mix(PAPER, HEAD, 0.6f)); }
-    else { hline(ui.c, 0, y - 1, APP_W, mix(HEAD, INK, 0.45f)); }
+    if (bottom_edge) { hline(ui.c, 0, y + h, APP_W, MUTED); }
+    else { hline(ui.c, 0, y - 1, APP_W, MUTED); }
 }
 static void back_button(void) {
     const char *lab = T("Volver", "Back");
@@ -331,7 +347,7 @@ static void title_bar(const char *s) {
     band(0, 31, true);
     back_button();
     int x = 6 + text_w(T("Volver", "Back")) + 20 + 8;
-    rect(ui.c, x - 5, 10, 1, 12, mix(HEAD, INK, 0.3f));
+    rect(ui.c, x - 5, 10, 1, 12, MUTED);
     text(ui.c, s, x + 2, 12, INK);
 }
 static void footer(void) { band(APP_H - 34, 34, false); }
@@ -402,12 +418,12 @@ static void home(i64 now) {
         bool over = ui.in->mx >= 8 && ui.in->mx < APP_W - 8 && ui.in->my >= ry && ui.in->my < ry + 27 && ui.in->my >= top && ui.in->my < top + list_h;
         bool counts = task_counts(&M, t, now);
         bool open = t->state == ST_PENDING;
-        u32 bg = !open ? mix(PAPER, CREAM, 0.5f) : over ? 0xFFFFFFFFu : CREAM;
+        u32 bg = !open ? PAPER : over ? WHITE : CREAM;
         box(c, 8, ry, APP_W - 16, 27, bg, open ? INK : SHADOW);
         if (open) rect(c, 9, ry + 24, APP_W - 18, 2, SHADOW);          // the card's lip
         if (counts) { rect(c, 9, ry + 2, 3, 22, ACCENT); put(c, 9, ry + 1, ACCENT); }
         const SprSet *ic = icon_for(t);
-        box(c, 15, ry + 3, 20, 20, open ? (counts ? mix(CREAM, ACCENT, 0.12f) : PAPER) : 0, 0);  // a tile for the icon
+        box(c, 15, ry + 3, 20, 20, open ? (counts ? VANILLA : PAPER) : 0, 0);  // a tile for the icon
         spr_draw(c, ic, 0, 25 - ic->w / 2, ry + 13 - ic->h / 2, false);
         char tb[200];
         text(c, text_fit(t->title[0] ? t->title : T("(sin título)", "(untitled)"), APP_W - 70, tb, sizeof tb), 41, ry + 4, open ? INK : MUTED);
@@ -654,7 +670,7 @@ static void cal_screen(i64 now) {
         if (ry - ui.scroll < 36) continue;
         bool over = hit(8, ry, APP_W - 16, 24);
         if (over) ui.hand = true;
-        rect(ui.c, 9, ry + 1 - ui.scroll, APP_W - 18, 22, over ? 0xFFFFFFFFu : CREAM);
+        rect(ui.c, 9, ry + 1 - ui.scroll, APP_W - 18, 22, over ? WHITE : CREAM);
         frame(ui.c, 8, ry - ui.scroll, APP_W - 16, 24, INK);
         text(ui.c, text_fit(b, APP_W - 30, tb, sizeof tb), 14, ry + 3 - ui.scroll, INK);
         text(ui.c, w, 14, ry + 13 - ui.scroll, MUTED);
@@ -680,17 +696,18 @@ static void settings_screen(i64 now) {
     char b[300];
     // the cat
     label(12, y, T("Tu gato", "Your cat"), MUTED); y += 12;
-    int cats = M.s.luna ? 4 : 3;
+    static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_LUNA };
+    static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly" };
+    int cats = M.s.luna ? 6 : 5;
     for (int i = 0; i < cats; i++) {
-        const SprSet *s = spr_sit(i, i == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
-        int x = 12 + i * 52;
-        if (i == M.s.who) { rect(ui.c, x, y - ui.scroll, 48, 44, CREAM); frame(ui.c, x, y - ui.scroll, 48, 44, ACCENT); }
-        spr_draw(ui.c, s, 0, x + (48 - s->w) / 2, y + 42 - s->h - ui.scroll, false);
-        if (hit(x, y, 48, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = i; changed(); } }
+        int who = order[i], x = 12 + i * 46;
+        const SprSet *s = spr_sit(who, who == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
+        if (who == M.s.who) { rect(ui.c, x, y - ui.scroll, 44, 44, CREAM); frame(ui.c, x, y - ui.scroll, 44, 44, ACCENT); }
+        spr_draw(ui.c, s, 0, x + (44 - s->w) / 2, y + 42 - s->h - ui.scroll, false);
+        if (hit(x, y, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
     }
     y += 48;
-    static const char *names[] = { "Misifus", "Triki", "Dami", "Luna" };
-    for (int i = 0; i < cats; i++) label(12 + i * 52 + (48 - text_w(names[i])) / 2, y, names[i], i == M.s.who ? INK : MUTED);
+    for (int i = 0; i < cats; i++) { int who = order[i]; label(12 + i * 46 + (44 - text_w(names[who])) / 2, y, names[who], who == M.s.who ? INK : MUTED); }
     y += 18;
     // hours
     label(12, y, T("Horario del gato", "The cat's hours"), MUTED); y += 12;
@@ -821,9 +838,9 @@ static void witness_screen(i64 now) {
     if (qrcodegen_encodeText(link, tmp, qr, qrcodegen_Ecc_LOW, 1, 10, qrcodegen_Mask_AUTO, true)) {
         int n = qrcodegen_getSize(qr), px = n <= 37 ? 3 : 2, size = (n + 4) * px;
         int x0 = (APP_W - size) / 2, y0 = y;
-        rect(ui.c, x0, y0, size, size, 0xFFFFFFFFu);
+        rect(ui.c, x0, y0, size, size, WHITE);
         for (int yy = 0; yy < n; yy++) for (int xx = 0; xx < n; xx++)
-            if (qrcodegen_getModule(qr, xx, yy)) rect(ui.c, x0 + (xx + 2) * px, y0 + (yy + 2) * px, px, px, 0xFF000000u);
+            if (qrcodegen_getModule(qr, xx, yy)) rect(ui.c, x0 + (xx + 2) * px, y0 + (yy + 2) * px, px, px, NIGHT);
         y += size + 4;
     }
     // the key in groups of four, for typing by hand
@@ -876,9 +893,9 @@ static void luna_screen(void) {
     for (int y = 0; y < s->h; y++) for (int x = 0; x < s->w; x++) { u32 v = big.px[y * s->w + x]; if (v >> 24) rect(ui.c, x0 + x * S, y0 + y * S, S, S, v); }
     canvas_free(&big);
     int y = y0 + s->h * S + 16;
-    const char *h = T("Una semana entera.", "A whole week.");
+    const char *h = T("Código secreto.", "Secret code.");
     text(ui.c, h, (APP_W - text_w(h)) / 2, y, ACCENT); y += 16;
-    wrap(24, y, APP_W - 48, T("Siete días seguidos cumpliendo todo. Luna quiere echarse en tus apps de ahora en adelante.", "Seven days in a row doing everything. Luna wants to lie on your apps from now on."), INK, 4);
+    wrap(24, y, APP_W - 48, T("Encontraste a Luna. Quiere echarse en tus apps de ahora en adelante.", "You found Luna. Luna wants to lie on your apps from now on."), INK, 4);
     if (button(40, APP_H - 60, 100, 20, T("Usar a Luna", "Use Luna"), B_MAIN)) { M.s.who = WHO_LUNA; M.s.luna_seen = true; changed(); go(S_HOME); }
     if (button(160, APP_H - 60, 100, 20, T("Luego", "Later"), B_PLAIN)) { M.s.luna_seen = true; changed(); go(S_HOME); }
 }
@@ -888,6 +905,7 @@ bool app_frame(Canvas *c, const Input *in) {
     ui_begin(c, in);
     paper(c, 0, APP_H);
     if (luna_pending && screen != S_LUNA) { luna_pending = false; go(S_LUNA); }
+    if (screen != S_LUNA) konami(in);
     int sc = screen;
     switch (screen) {
     case S_HOME: home(now); break;
@@ -963,7 +981,7 @@ void app_init(void) {
 }
 void app_tick(void) {
     i64 now = plat_now(); uint32_t ms = plat_ticks();
-    if (day_roll(&M, now)) { luna_pending = true; changed(); }
+    day_roll(&M, now);
     int before = 0; for (int i = 0; i < M.n; i++) before += M.t[i].state == ST_PENDING;
     tick_rules(&M, now);
     if (ms - last_local > 10000) {
