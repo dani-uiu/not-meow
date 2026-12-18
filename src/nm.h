@@ -95,6 +95,11 @@ void emergency_exit(Model *m, i64 now);
 // Call often. Closes days that ended, moves the streak, unlocks Luna.
 // Returns true when Luna was just unlocked.
 bool day_roll(Model *m, i64 now);
+// The Konami code (up up down down left right left right B A) unlocks Luna.
+// Feed it one key at a time; it returns the new step, and KONAMI_DONE when the code is complete.
+enum { KONAMI_OTHER, KONAMI_UP, KONAMI_DOWN, KONAMI_LEFT, KONAMI_RIGHT, KONAMI_B, KONAMI_A };
+#define KONAMI_DONE 10
+int konami_feed(int step, int key);
 // Time tasks whose timer ran out, witness waits that expired.
 void tick_rules(Model *m, i64 now);
 

@@ -421,6 +421,8 @@ static LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
         if (wp == VK_UP) in.key = KEY_UP;
         else if (wp == VK_DOWN) in.key = KEY_DOWN;
+        else if (wp == VK_LEFT) in.key = KEY_LEFT;
+        else if (wp == VK_RIGHT) in.key = KEY_RIGHT;
         main_dirty = true;
         return 0;
     case WM_CHAR: {

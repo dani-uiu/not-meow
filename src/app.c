@@ -273,7 +273,23 @@ static char f_start[8], f_end[8];
 static struct { char name[48], secret[40], test[16]; int stage; bool tested; } wz;
 static AppRef running[64]; static int nrunning;
 static char code_in[16]; static int confirm_delete; static uint32_t exit_since; static bool exit_then_quit;
-static bool luna_pending;
+static bool luna_pending, luna_by_code;
+static int konami_step;
+
+// Up up down down left right left right B A, anywhere outside a text field.
+static void konami(const Input *in) {
+    if (ui.focus) { konami_step = 0; return; }
+    int k = in->key == KEY_UP ? KONAMI_UP : in->key == KEY_DOWN ? KONAMI_DOWN : in->key == KEY_LEFT ? KONAMI_LEFT
+          : in->key == KEY_RIGHT ? KONAMI_RIGHT : in->key ? KONAMI_OTHER : -1;
+    if (k >= 0) konami_step = konami_feed(konami_step, k);
+    for (const char *t = in->text; *t && konami_step < KONAMI_DONE; t++)
+        konami_step = konami_feed(konami_step, (*t | 32) == 'b' ? KONAMI_B : (*t | 32) == 'a' ? KONAMI_A : KONAMI_OTHER);
+    if (konami_step == KONAMI_DONE) {
+        konami_step = 0;
+        if (!M.s.luna) { M.s.luna = true; M.s.luna_seen = true; changed(); }
+        luna_by_code = true; go(S_LUNA);
+    }
+}
 
 static void go(int s) {
     screen = s; ui.scroll = 0; ui.focus = ui.focus_next = 0; confirm_delete = 0;
@@ -634,17 +650,18 @@ static void settings_screen(i64 now) {
     char b[300];
     // the cat
     label(12, y, T("Tu gato", "Your cat"), MUTED); y += 12;
-    int cats = M.s.luna ? 4 : 3;
+    static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_LUNA };
+    static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly" };
+    int cats = M.s.luna ? 6 : 5;
     for (int i = 0; i < cats; i++) {
-        const SprSet *s = spr_sit(i, i == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
-        int x = 12 + i * 52;
-        if (i == M.s.who) { rect(ui.c, x, y - ui.scroll, 48, 44, CREAM); frame(ui.c, x, y - ui.scroll, 48, 44, ACCENT); }
-        spr_draw(ui.c, s, 0, x + (48 - s->w) / 2, y + 42 - s->h - ui.scroll, false);
-        if (hit(x, y, 48, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = i; changed(); } }
+        int who = order[i], x = 12 + i * 46;
+        const SprSet *s = spr_sit(who, who == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
+        if (who == M.s.who) { rect(ui.c, x, y - ui.scroll, 44, 44, CREAM); frame(ui.c, x, y - ui.scroll, 44, 44, ACCENT); }
+        spr_draw(ui.c, s, 0, x + (44 - s->w) / 2, y + 42 - s->h - ui.scroll, false);
+        if (hit(x, y, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
     }
     y += 48;
-    static const char *names[] = { "Misifus", "Triki", "Dami", "Luna" };
-    for (int i = 0; i < cats; i++) label(12 + i * 52 + (48 - text_w(names[i])) / 2, y, names[i], i == M.s.who ? INK : MUTED);
+    for (int i = 0; i < cats; i++) { int who = order[i]; label(12 + i * 46 + (44 - text_w(names[who])) / 2, y, names[who], who == M.s.who ? INK : MUTED); }
     y += 18;
     // hours
     label(12, y, T("Horario del gato", "The cat's hours"), MUTED); y += 12;
@@ -831,9 +848,10 @@ static void luna_screen(void) {
     for (int y = 0; y < s->h; y++) for (int x = 0; x < s->w; x++) { u32 v = big.px[y * s->w + x]; if (v >> 24) rect(ui.c, x0 + x * S, y0 + y * S, S, S, v); }
     canvas_free(&big);
     int y = y0 + s->h * S + 16;
-    const char *h = T("Una semana entera.", "A whole week.");
+    const char *h = luna_by_code ? T("Código secreto.", "Secret code.") : T("Una semana entera.", "A whole week.");
     text(ui.c, h, (APP_W - text_w(h)) / 2, y, ACCENT); y += 16;
-    wrap(24, y, APP_W - 48, T("Siete días seguidos cumpliendo todo. Luna quiere echarse en tus apps de ahora en adelante.", "Seven days in a row doing everything. Luna wants to lie on your apps from now on."), INK, 4);
+    wrap(24, y, APP_W - 48, luna_by_code ? T("Encontraste a Luna. Quiere echarse en tus apps de ahora en adelante.", "You found Luna. Luna wants to lie on your apps from now on.")
+                                         : T("Siete días seguidos cumpliendo todo. Luna quiere echarse en tus apps de ahora en adelante.", "Seven days in a row doing everything. Luna wants to lie on your apps from now on."), INK, 4);
     if (button(40, APP_H - 60, 100, 20, T("Usar a Luna", "Use Luna"), B_MAIN)) { M.s.who = WHO_LUNA; M.s.luna_seen = true; changed(); go(S_HOME); }
     if (button(160, APP_H - 60, 100, 20, T("Luego", "Later"), B_PLAIN)) { M.s.luna_seen = true; changed(); go(S_HOME); }
 }
@@ -843,6 +861,7 @@ bool app_frame(Canvas *c, const Input *in) {
     ui_begin(c, in);
     clear(c, PAPER);
     if (luna_pending && screen != S_LUNA) { luna_pending = false; go(S_LUNA); }
+    if (screen != S_LUNA) konami(in);
     int sc = screen;
     switch (screen) {
     case S_HOME: home(now); break;

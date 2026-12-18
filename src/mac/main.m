@@ -245,6 +245,8 @@ static void add_text(const char *u8) {
     if (ch == 27) { in.key = KEY_ESC; return; }
     if (ch == NSUpArrowFunctionKey) { in.key = KEY_UP; return; }
     if (ch == NSDownArrowFunctionKey) { in.key = KEY_DOWN; return; }
+    if (ch == NSLeftArrowFunctionKey) { in.key = KEY_LEFT; return; }
+    if (ch == NSRightArrowFunctionKey) { in.key = KEY_RIGHT; return; }
     if (ch < 32 || (ch >= 0xF700 && ch <= 0xF8FF)) return;          // other function keys
     if (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) return;
     add_text(s.UTF8String);
