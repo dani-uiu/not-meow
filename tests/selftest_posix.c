@@ -40,6 +40,8 @@ bool plat_app_from_path(const char *p, AppRef *o) { (void)p; (void)o; return fal
 void plat_autostart(bool on) { (void)on; }
 int plat_ui_lang(void) { return 2; }
 void plat_show_main(void) {}
+void plat_hide_main(void) {}
+void plat_minimize_main(void) {}
 void plat_quit(void) {}
 void plat_sleep(int ms) { usleep((useconds_t)ms * 1000); }
 const char *plat_self_id(void) { return "notmeow"; }

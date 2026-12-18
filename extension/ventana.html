@@ -7,25 +7,28 @@
 </head>
 <body>
   <header>
-    <img src="iconos/icono32.png" width="32" height="32" alt="">
-    <strong>Not Meow</strong>
+    <span id="gato" class="sprite" aria-hidden="true"></span>
+    <div>
+      <strong>Not Meow</strong>
+      <p id="conexion"></p>
+    </div>
   </header>
-  <section class="estado">
-    <p id="conexion"></p>
-    <p id="ahora"></p>
-  </section>
-  <section>
+  <main>
+    <div id="estado" class="tarjeta">
+      <span class="ficha"><img id="estado-icono" alt=""></span>
+      <div><p id="estado-que"></p><p id="estado-detalle"></p></div>
+    </div>
     <h2 id="t-sitios"></h2>
     <ul id="lista"></ul>
     <p id="aviso" class="aviso" hidden></p>
     <form id="nuevo">
       <input id="campo" type="text" autocomplete="off" spellcheck="false">
-      <button id="agregar" type="submit"></button>
+      <button id="agregar" class="rojo" type="submit"></button>
     </form>
     <p id="error" class="error" hidden></p>
-    <h3 id="t-sugeridos"></h3>
+    <h2 id="t-sugeridos"></h2>
     <div id="sugeridos"></div>
-  </section>
+  </main>
   <script src="comun.js"></script>
   <script src="ventana.js"></script>
 </body>

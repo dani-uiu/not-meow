@@ -1,9 +1,11 @@
 // Browser checks for the extension, run by the automatic build with Chrome for Testing.
-//   node e2e.mjs --ext DIR --data DIR --out DIR [--host EXE] [--app]
+//   node e2e.mjs --ext DIR --data DIR --out DIR [--host EXE] [--app] [--dpr N] [--screen-h N]
 // --host: write the helper's manifest into the browser's folder and drive the state
 //         with "EXE --state ..." (Linux). Without it, the helper is already registered.
 // --app:  the real app is running and writes the state itself (Windows); only the
 //         covered page and the popup are checked.
+// --dpr, --screen-h: pretend the screen has this scale (1.5 is Windows at 150%) and
+//         this height in CSS pixels, to see the sizes a real screen gets.
 import puppeteer from 'puppeteer';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -17,6 +19,8 @@ const data = path.resolve(arg('--data', 'ci-ext'));
 const out = path.resolve(arg('--out', 'ext-shots'));
 const host = arg('--host');
 const appMode = process.argv.includes('--app');
+const dpr = Number(arg('--dpr', '1'));
+const screenH = Number(arg('--screen-h', '1040'));
 const ID = 'ghabgagknoabkbamhibhdfkknmafjifn';
 fs.mkdirSync(data, { recursive: true });
 fs.mkdirSync(out, { recursive: true });
@@ -49,15 +53,31 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 
 const browser = await puppeteer.launch({
   headless: true,
+  defaultViewport: null,
   pipe: true,
   userDataDir: profile,
   env: { ...process.env, NOTMEOW_DIR: data },
   ignoreDefaultArgs: ['--disable-extensions'],
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox', '--lang=es-MX'],
 });
-const shot = async (page, name, opts = {}) => {
+const sessions = new Map();
+const cdp = async page => { if (!sessions.has(page)) sessions.set(page, await page.target().createCDPSession()); return sessions.get(page); };
+const size = async (page, width, height) => {
+  const c = await cdp(page);
+  await c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false, screenWidth: 1600, screenHeight: screenH });
+};
+// the popup takes the size of what is in it, like the real one under the toolbar button
+const fit = async popup => {
+  const r = await popup.evaluate(() => { const b = document.body.getBoundingClientRect(); return [Math.ceil(b.width), Math.ceil(b.height)]; });
+  await size(popup, r[0], r[1]);
+  await sleep(200);
+};
+const shot = async (page, name) => {
+  // straight from the browser, in screen pixels, so the sizes are the ones a real screen shows
   const f = path.join(out, `${name}.png`);
-  await page.screenshot({ path: f, ...opts });
+  const c = await cdp(page);
+  const { data } = await c.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(f, Buffer.from(data, 'base64'));
   console.log(`BEGIN ${name}`); console.log(fs.readFileSync(f).toString('base64')); console.log(`END ${name}`);
 };
 try {
@@ -77,7 +97,7 @@ try {
   ok(estado && estado.app && estado.bloquea, 'the helper says the app wants websites covered');
 
   const page = await browser.newPage();
-  await page.setViewport({ width: 1000, height: 680 });
+  await size(page, 1000, 680);
   await page.goto(url);
   const covered = () => page.evaluate(() => document.documentElement.getAttribute('data-not-meow') === 'tapado');
   const until = async (want, ms) => { for (let t = 0; t < ms; t += 250) { if ((await covered()) === want) return true; await sleep(250); } return false; };
@@ -94,17 +114,19 @@ try {
   await other.close();
 
   const popup = await browser.newPage();
-  await popup.setViewport({ width: 330, height: 560 });
+  await size(popup, 600, 600);
   await popup.goto(`chrome-extension://${ID}/ventana.html`);
   await sleep(800);
-  await shot(popup, 'ext-ventana-tapando', { fullPage: true });
+  await fit(popup);
+  await shot(popup, 'ext-ventana-tapando');
 
   if (!appMode) {
     state('free');
     ok(await until(false, 10000), 'the cat leaves when the tasks are done');
     await shot(page, 'ext-libre');
     await sleep(500);
-    await shot(popup, 'ext-ventana-libre', { fullPage: true });
+    await size(popup, 600, 600); await sleep(200); await fit(popup);
+    await shot(popup, 'ext-ventana-libre');
     state('blocking');
     ok(await until(true, 10000), 'the cat comes back to an open page');
     state('old');

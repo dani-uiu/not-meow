@@ -222,6 +222,13 @@ static Input in;
 static int S = 2;
 static bool main_dirty = true;
 
+// The main window has no title bar: the app draws its own band, minimize and close buttons.
+@interface MainWindow : NSWindow @end
+@implementation MainWindow
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return YES; }
+@end
+
 @interface MainView : NSView @end
 @implementation MainView
 - (instancetype)initWithFrame:(NSRect)r {
@@ -241,7 +248,11 @@ static bool main_dirty = true;
 - (void)mouseMoved:(NSEvent *)e { [self at:e]; }
 - (void)mouseDragged:(NSEvent *)e { [self at:e]; }
 - (void)mouseExited:(NSEvent *)e { (void)e; if (!in.down) in.mx = in.my = -1; main_dirty = true; }
-- (void)mouseDown:(NSEvent *)e { [self at:e]; in.down = in.pressed = true; }
+- (void)mouseDown:(NSEvent *)e {
+    [self at:e];
+    if (app_drag_ok(in.mx, in.my)) { [self.window performWindowDragWithEvent:e]; return; }   // the empty band moves the window
+    in.down = in.pressed = true;
+}
 - (void)mouseUp:(NSEvent *)e { [self at:e]; in.down = false; }
 - (void)scrollWheel:(NSEvent *)e {
     // trackpads move with the finger; a mouse wheel moves 20 pixels a line. Keep the part under a pixel.
@@ -262,7 +273,8 @@ static void add_text(const char *u8) {
         if (c) { for (char *p = c; *p; p++) if (*p == '\r' || *p == '\n' || *p == '\t') *p = ' '; add_text(c); free(c); main_dirty = true; }
         return YES;
     }
-    if ([k isEqualToString:@"w"]) { [main_win performClose:nil]; return YES; }
+    if ([k isEqualToString:@"w"]) { plat_hide_main(); return YES; }
+    if ([k isEqualToString:@"m"]) { plat_minimize_main(); return YES; }
     return NO;
 }
 - (void)keyDown:(NSEvent *)e {
@@ -296,6 +308,8 @@ static void size_main(void) {
     S = APP_H * 2 <= room ? 2 : 1;
     [main_win setContentSize:NSMakeSize(APP_W * S, APP_H * S)];
 }
+void plat_hide_main(void) { [main_win orderOut:nil]; app_save_now(); }
+void plat_minimize_main(void) { [main_win miniaturize:nil]; }
 void plat_show_main(void) {
     if (!main_win.visible) { size_main(); [main_win center]; }
     [NSApp activateIgnoringOtherApps:YES];
@@ -604,9 +618,10 @@ static bool animate_cats(void) {
     art = canvas_new(APP_W, APP_H); cat_art = canvas_new(CAT_W, CAT_H); card_art = canvas_new(CARD_W, CARD_H);
     in.mx = in.my = -1;
 
-    main_win = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, APP_W * 2, APP_H * 2)
-                                           styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
-                                             backing:NSBackingStoreBuffered defer:NO];
+    main_win = [[MainWindow alloc] initWithContentRect:NSMakeRect(0, 0, APP_W * 2, APP_H * 2)
+                                             styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskMiniaturizable
+                                               backing:NSBackingStoreBuffered defer:NO];
+    main_win.hasShadow = YES;
     main_win.title = @"Not Meow";
     main_win.releasedWhenClosed = NO;
     main_delegate = [MainDelegate new];

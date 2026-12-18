@@ -388,6 +388,8 @@ static void size_main(bool center) {
         SetWindowPos(main_win, 0, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     } else SetWindowPos(main_win, 0, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
 }
+void plat_hide_main(void) { ShowWindow(main_win, SW_HIDE); app_save_now(); }
+void plat_minimize_main(void) { ShowWindow(main_win, SW_MINIMIZE); }
 void plat_show_main(void) {
     if (!IsWindowVisible(main_win)) { size_main(true); ShowWindow(main_win, SW_SHOW); }
     if (IsIconic(main_win)) ShowWindow(main_win, SW_RESTORE);
@@ -405,7 +407,7 @@ static LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     switch (m) {
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); paint_main(dc); EndPaint(h, &ps); return 0; }
     case WM_ERASEBKGND: return 1;
-    case WM_CLOSE: ShowWindow(h, SW_HIDE); app_save_now(); return 0;
+    case WM_CLOSE: plat_hide_main(); return 0;
     case WM_DPICHANGED: {
         RECT *r = (RECT *)lp;
         SetWindowPos(h, 0, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -416,7 +418,14 @@ static LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (!tracking) { TRACKMOUSEEVENT t = { sizeof t, TME_LEAVE, h, 0 }; TrackMouseEvent(&t); tracking = true; }
         return 0;
     case WM_MOUSELEAVE: tracking = false; if (!in.down) in.mx = in.my = -1; main_dirty = true; return 0;
-    case WM_LBUTTONDOWN: SetCapture(h); in.down = in.pressed = true; in.mx = GET_X_LPARAM(lp) / S; in.my = GET_Y_LPARAM(lp) / S; main_dirty = true; return 0;
+    case WM_LBUTTONDOWN:
+        in.mx = GET_X_LPARAM(lp) / S; in.my = GET_Y_LPARAM(lp) / S; main_dirty = true;
+        if (app_drag_ok(in.mx, in.my)) {            // the empty band on top moves the window, like a title bar
+            ReleaseCapture(); SendMessageW(h, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            return 0;
+        }
+        SetCapture(h); in.down = in.pressed = true;
+        return 0;
     case WM_LBUTTONUP: ReleaseCapture(); in.down = false; main_dirty = true; return 0;
     case WM_MOUSEWHEEL: {          // 120 a notch is 40 pixels; touchpads send small steps, so keep the rest
         static int rest; rest += GET_WHEEL_DELTA_WPARAM(wp); in.wheel += rest / 3; rest %= 3; main_dirty = true; return 0;
@@ -886,14 +895,17 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show_cmd) {
     msg_win = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, L"Not Meow", WS_POPUP, 0, 0, 0, 0, 0, 0, inst, 0);
     taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
     HICON big = LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE);
-    WNDCLASSW mc = { .lpfnWndProc = main_proc, .hInstance = inst, .lpszClassName = L"NotMeowMain", .hIcon = big, .hCursor = LoadCursor(0, IDC_ARROW) };
+    WNDCLASSW mc = { .style = CS_DROPSHADOW, .lpfnWndProc = main_proc, .hInstance = inst, .lpszClassName = L"NotMeowMain", .hIcon = big, .hCursor = LoadCursor(0, IDC_ARROW) };
     RegisterClassW(&mc);
     WNDCLASSW vc = { .lpfnWndProc = veil_proc, .hInstance = inst, .lpszClassName = L"NotMeowVeil", .hIcon = big };
     RegisterClassW(&vc);
     WNDCLASSW kc = { .lpfnWndProc = cat_proc, .hInstance = inst, .lpszClassName = L"NotMeowCat" };
     RegisterClassW(&kc);
-    main_win = CreateWindowExW(0, L"NotMeowMain", L"Not Meow", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-                               CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, 0, 0, inst, 0);
+    // No system frame: the app draws its own band, minimize and close buttons, and you drag it by the band.
+    main_win = CreateWindowExW(WS_EX_APPWINDOW, L"NotMeowMain", L"Not Meow", WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,
+                               0, 0, 100, 100, 0, 0, inst, 0);
+    DWORD square = 1;                                          // DWMWCP_DONOTROUND: keep the pixel corners on Windows 11
+    DwmSetWindowAttribute(main_win, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &square, sizeof square);
     art = canvas_new(APP_W, APP_H);
     cat_art = canvas_new(CAT_W, CAT_H);
     card_art = canvas_new(CARD_W, CARD_H);

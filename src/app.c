@@ -344,7 +344,10 @@ static const char *free_name(int f) {
     }
 }
 // The band at the top of every screen but the first.
+// The window has no system frame: the band along the top is where you drag it from.
+static int drag_h;
 static void band(int y, int h, bool bottom_edge) {
+    if (y == 0) drag_h = h;
     rect(ui.c, 0, y, APP_W, h, HEAD);
     if (bottom_edge) { hline(ui.c, 0, y + h, APP_W, MUTED); }
     else { hline(ui.c, 0, y - 1, APP_W, MUTED); }
@@ -528,7 +531,7 @@ static void home(i64 now) {
         snprintf(b, sizeof b, M.s.streak == 1 ? T("1 día seguido", "1 day in a row") : T("%d días seguidos", "%d days in a row"), M.s.streak);
         text(ui.c, b, 70, 27, MUTED);
     }
-    if (button(APP_W - 72, 12, 62, 18, T("Ajustes", "Settings"), B_PLAIN)) go(S_SETTINGS);
+    if (button(APP_W - WIN_BUTTONS_W - 6 - 62, 12, 62, 18, T("Ajustes", "Settings"), B_PLAIN)) go(S_SETTINGS);
     const char *state;
     if (!M.s.apps) state = T("Primero elige qué apps tapa el gato.", "First choose which apps the cat covers.");
     else if (now < M.s.pause_until) { char t2[8]; When w = when_of(M.s.pause_until); fmt_clock(w.h * 60 + w.mi, t2); snprintf(b, sizeof b, T("Saliste por emergencia. El gato vuelve a las %s.", "You used the emergency exit. The cat is back at %s."), t2); state = b; }
@@ -1113,7 +1116,7 @@ static void welcome_screen(i64 now) {
     char b[300];
     title_bar(T("Primeros pasos", "First steps"));
     snprintf(b, sizeof b, T("%d de %d", "%d of %d"), wel + 1, STEPS);
-    label(APP_W - 12 - text_w(b), 12, b, MUTED);
+    label(APP_W - WIN_BUTTONS_W - 8 - text_w(b), 12, b, MUTED);
     int y = 42;
     if (wel == 0) {
         text(ui.c, T("Un gato que tapa lo que te distrae.", "A cat that covers what distracts you."), 12, y, INK); y += 16;
@@ -1330,9 +1333,29 @@ static void block_screen(i64 now) {
     ui.scroll = sc;
 }
 
+// Minimize and close, drawn by the app in the top right corner, since the window has no frame.
+static void window_buttons(void) {
+    if (!drag_h) drag_h = 24;                       // a screen with no band still has a strip to drag
+    int ks = ui.scroll; ui.scroll = 0;
+    int y = drag_h >= 40 ? 12 : 7, xc = APP_W - 6 - 18, xm = xc - 4 - 18;
+    bool over_m = hit(xm, y, 18, 18), over_c = hit(xc, y, 18, 18);
+    if (button(xm, y, 18, 18, "", B_QUIET)) plat_minimize_main();
+    if (button(xc, y, 18, 18, "", B_QUIET)) plat_hide_main();
+    int dm = over_m && ui.in->down ? 1 : 0, dc = over_c && ui.in->down ? 1 : 0;
+    rect(ui.c, xm + 5, y + 10 + dm, 8, 2, INK);                              // a dash
+    u32 xcol = over_c ? ACCENT : INK;
+    for (int i = 0; i < 7; i++) {                                            // a cross, two pixels thick
+        int yy = y + 5 + i + dc;
+        put(ui.c, xc + 5 + i, yy, xcol); put(ui.c, xc + 6 + i, yy, xcol);
+        put(ui.c, xc + 11 - i, yy, xcol); put(ui.c, xc + 12 - i, yy, xcol);
+    }
+    ui.scroll = ks;
+}
+
 bool app_frame(Canvas *c, const Input *in) {
     i64 now = plat_now();
     ui_begin(c, in);
+    drag_h = 0;
     paper(c, 0, APP_H);
     if (luna_pending && screen != S_LUNA) { luna_pending = false; go(S_LUNA); }
     if (screen != S_LUNA) konami(in);
@@ -1360,11 +1383,16 @@ bool app_frame(Canvas *c, const Input *in) {
         box(c, 12, y, w, h, INK, 0);
         text_wrap(c, msg, 20, y + 6, w - 16, CREAM, 4);
     }
+    window_buttons();
+    // the window's own edge, since the system draws none
+    rect(c, 0, 0, APP_W, 1, INK); rect(c, 0, APP_H - 1, APP_W, 1, INK);
+    rect(c, 0, 0, 1, APP_H, INK); rect(c, APP_W - 1, 0, 1, APP_H, INK);
     if (ui.edited) changed();
     ui_end();
     return screen == S_LUNA || screen == S_EXIT || (in->mx >= 0 && ui.focus) || job.type || true;
 }
 bool app_hand_cursor(void) { return ui.hand; }
+bool app_drag_ok(int x, int y) { return x >= 0 && x < APP_W && y >= 0 && y < drag_h && !ui.hand; }
 void app_debug_screen(int s, int task) { open_task = task; go(s); }
 void app_debug_witness(const char *name) { go(S_WITNESS); str_copy(wz.name, name, sizeof wz.name); str_copy(wz.secret, "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", sizeof wz.secret); wz.stage = 1; }
 Model *app_debug_model(void) { return &M; }

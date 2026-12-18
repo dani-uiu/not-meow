@@ -5,7 +5,7 @@
   python3 tools/extension.py --zip OUT    also packs extension/ for Chrome into OUT (a .zip)
 
 The cats in the extension are the same pictures as in the app: arriving, lying
-down and annoyed, for every cat.
+down and annoyed, and sitting with each face, for every cat.
 """
 import json, os, shutil, sys, zipfile
 from PIL import Image
@@ -14,6 +14,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ART, EXT = os.path.join(ROOT, 'art'), os.path.join(ROOT, 'extension')
 WHO = ['misifus', 'triki', 'dami', 'luna', 'higgs', 'molly']
 ANIMS = ['llegar', 'echado', 'molesto']
+FACES = ['contento', 'molesto', 'neutral', 'sorpresa', 'sueno']   # the sitting cat in the little window
+ICONS = ['candado', 'listo', 'huella', 'timer']
 
 
 def pictures():
@@ -26,6 +28,12 @@ def pictures():
             shutil.copyfile(os.path.join(ART, name + '.png'), os.path.join(EXT, 'gatos', name + '.png'))
             m = meta[name]
             out[name] = {'w': m['w'], 'h': m['h'], 'n': m['n'], 'ms': m['ms'], 'ay': m['ay']}
+        for e in FACES:
+            src = os.path.join(ART, f'{w}_{"sentada" if w == "luna" else "sentado"}_{e}.png')
+            name = f'{w}_sentado_{e}'
+            shutil.copyfile(src, os.path.join(EXT, 'gatos', name + '.png'))
+            im = Image.open(src)
+            out[name] = {'w': im.width, 'h': im.height, 'n': 1, 'ms': [0], 'ay': im.height}
     with open(os.path.join(EXT, 'gatos', 'gatos.json'), 'w') as f:
         json.dump(out, f, separators=(',', ':'))
     os.makedirs(os.path.join(EXT, 'iconos'), exist_ok=True)
@@ -35,6 +43,8 @@ def pictures():
     small.resize((16, 16), Image.NEAREST).save(os.path.join(EXT, 'iconos', 'icono16.png'))
     for s in (48, 128):
         big.resize((s, s), Image.NEAREST).save(os.path.join(EXT, 'iconos', f'icono{s}.png'))
+    for i in ICONS:
+        shutil.copyfile(os.path.join(ART, f'icon_{i}.png'), os.path.join(EXT, 'iconos', i + '.png'))
 
 
 def pack(out):

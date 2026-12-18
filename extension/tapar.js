@@ -3,39 +3,49 @@
 'use strict';
 (() => {
   if (window.top !== window) return;
-  const S = 4;                                  // screen pixels per art pixel
+  // One art pixel in CSS pixels: a whole number of screen pixels, like the app's own cover.
+  const S = Math.max(1, Math.floor(2 * (window.devicePixelRatio || 1) + 0.5)) / (window.devicePixelRatio || 1);
+  const px = n => `${n * S}px`;
   const host = location.hostname;
   let estado = null, sitios = [], gatos = null;
   let raiz = null, sombra = null, animando = null, vigila = null, overflowViejo = null;
 
   const P = NM.PALETA;
+  const tela = 'data:image/svg+xml,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="6" height="6" shape-rendering="crispEdges"><rect width="6" height="6" fill="${P.contorno}"/>` +
+    `<rect width="1" height="1" fill="${P.sombra}"/><rect x="3" y="3" width="1" height="1" fill="${P.sombra}"/></svg>`);
+  // the app's corners: one art pixel cut off each
+  const esquinas = `polygon(${px(1)} 0, calc(100% - ${px(1)}) 0, 100% ${px(1)}, 100% calc(100% - ${px(1)}), calc(100% - ${px(1)}) 100%, ${px(1)} 100%, 0 calc(100% - ${px(1)}), 0 ${px(1)})`;
   const CSS = `
     :host { all: initial; }
     .velo { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center;
-      background-color: rgba(84, 58, 66, 0.95);
-      background-image: radial-gradient(circle, ${P.sombra} 1.6px, transparent 1.8px); background-size: 16px 16px;
-      font-family: 'Not Meow Pixel', ui-monospace, monospace; font-weight: normal; color: ${P.contorno};
-      -webkit-font-smoothing: none; font-smooth: never;
-      cursor: default; user-select: none; }
-    .lugar { position: relative; margin-top: 120px; }
-    .marco { background: ${P.contorno}; padding: 4px;
-      clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px); }
-    .tarjeta { width: 456px; max-width: calc(100vw - 48px); box-sizing: border-box; background: ${P.nata}; padding: 22px 26px 22px;
-      box-shadow: inset 0 -6px 0 ${P.hueso};
-      clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px); }
-    h1 { margin: 0 0 14px; font-size: 30px; line-height: 39px; font-weight: normal; color: ${P.contorno}; }
-    p { margin: 0 0 8px; font-size: 20px; line-height: 28px; color: ${P.contorno}; }
-    ul { margin: 0 0 14px; padding: 0; list-style: none; }
-    li { font-size: 20px; line-height: 28px; padding: 6px 12px; margin: 0 0 6px; background: ${P.papel}; color: ${P.contorno};
-      box-shadow: inset 4px 0 0 ${P.acento}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    li.mas { background: none; box-shadow: none; padding: 0 2px; color: ${P.ciruela}; }
-    .pie { color: ${P.ciruela}; font-size: 20px; line-height: 28px; margin-bottom: 18px; }
-    button { all: unset; cursor: pointer; display: inline-block; font: normal 20px/28px 'Not Meow Pixel', ui-monospace, monospace;
-      background: ${P.acento}; color: ${P.nata}; padding: 9px 18px 12px; box-shadow: inset 0 -4px 0 ${P.peligro};
-      clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px); }
-    button:hover { filter: brightness(1.05); }
-    button:active { box-shadow: inset 0 -2px 0 ${P.peligro}; transform: translateY(2px); }
-    .gato { position: absolute; left: 34px; image-rendering: pixelated; background-repeat: no-repeat; pointer-events: auto; cursor: pointer; }
+      background: ${P.contorno} url("${tela}") 0 0 / ${px(6)} ${px(6)}; image-rendering: pixelated;
+      font: normal ${px(10)}/${px(11)} 'Not Meow Pixel', ui-monospace, monospace; color: ${P.contorno};
+      -webkit-font-smoothing: none; font-smooth: never; cursor: default; user-select: none; }
+    .lugar { position: relative; margin-top: ${px(40)}; }
+    /* the same card the app puts over a covered app */
+    .tarjeta { position: relative; width: ${px(236)}; max-width: calc(100vw - ${px(16)}); box-sizing: border-box; background: ${P.contorno};
+      padding: ${px(1)}; clip-path: ${esquinas}; }
+    .dentro { background: ${P.nata}; box-shadow: inset 0 ${px(-2)} 0 ${P.hueso}; padding-bottom: ${px(10)}; }
+    .banda { background: ${P.acento}; box-shadow: inset 0 ${px(1)} 0 ${P.oreja}, inset 0 ${px(-1)} 0 ${P.contorno};
+      padding: ${px(5)} ${px(30)} ${px(5)} ${px(9)}; color: ${P.nata}; }
+    h1 { margin: 0; font: inherit; color: ${P.nata}; overflow-wrap: anywhere; }
+    .cuerpo { padding: ${px(7)} ${px(9)} 0; }
+    p { margin: 0; color: ${P.contorno}; }
+    ul { margin: ${px(3)} 0 0; padding: 0; list-style: none; }
+    li { position: relative; padding-left: ${px(10)}; height: ${px(12)}; color: ${P.contorno}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    li::before { content: ""; position: absolute; left: ${px(2)}; top: ${px(4)}; width: ${px(3)}; height: ${px(3)}; background: ${P.acento}; }
+    li.mas { color: ${P.ciruela}; }
+    li.mas::before { display: none; }
+    hr { border: 0; height: ${px(1)}; background: ${P.hueso}; margin: ${px(6)} 0 ${px(5)}; }
+    .pie { color: ${P.ciruela}; margin-bottom: ${px(8)}; }
+    button { all: unset; cursor: pointer; display: inline-flex; align-items: center; height: ${px(18)}; box-sizing: border-box; padding: 0 ${px(10)} ${px(1)};
+      font: inherit; background: ${P.acento}; color: ${P.nata}; clip-path: ${esquinas};
+      box-shadow: inset 0 0 0 ${px(1)} ${P.contorno}, inset 0 ${px(2)} 0 0 ${P.oreja}, inset 0 ${px(-2)} 0 0 ${P.peligro}; }
+    button:hover { filter: brightness(1.04); }
+    button:active { transform: translateY(${px(1)}); }
+    button:focus-visible { outline: ${px(1)} solid ${P.nata}; outline-offset: ${px(1)}; }
+    .gato { position: absolute; right: ${px(10)}; image-rendering: pixelated; background-repeat: no-repeat; pointer-events: auto; cursor: pointer; z-index: 1; }
   `;
 
   function sitioBonito() { return host.replace(/^www\./, ''); }
@@ -59,7 +69,7 @@
     if (!m) return;
     clearTimeout(animando);
     el.style.width = `${m.w * S}px`; el.style.height = `${m.h * S}px`;
-    el.style.top = `${-(m.ay || m.h) * S + 4}px`;
+    el.style.top = `${(-(m.ay || m.h) + 2) * S}px`;
     el.style.backgroundImage = `url("${chrome.runtime.getURL(`gatos/${quien}_${nombre}.png`)}")`;
     el.style.backgroundSize = `${m.w * m.n * S}px ${m.h * S}px`;
     let f = 0;
@@ -112,8 +122,9 @@
       <div class="velo" role="dialog" aria-modal="true">
         <div class="lugar">
           <div class="gato" aria-hidden="true"></div>
-          <div class="marco"><div class="tarjeta">
-            <h1></h1><p class="quedan"></p><ul></ul><p class="pie"></p><button type="button"></button>
+          <div class="tarjeta"><div class="dentro">
+            <div class="banda"><h1></h1></div>
+            <div class="cuerpo"><p class="quedan"></p><ul></ul><hr><p class="pie"></p><button type="button"></button></div>
           </div></div>
         </div>
       </div>`;

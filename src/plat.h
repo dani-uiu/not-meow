@@ -24,6 +24,8 @@ bool plat_app_from_path(const char *path, AppRef *out);        // a chosen .exe 
 void plat_autostart(bool on);
 int plat_ui_lang(void);                    // 1 English, 2 Spanish
 void plat_show_main(void);
+void plat_hide_main(void);                 // the window's own close button: hide it, the cat keeps working
+void plat_minimize_main(void);
 void plat_quit(void);
 void plat_sleep(int ms);
 const char *plat_self_id(void);
@@ -32,6 +34,7 @@ void plat_bridge_register(void);            // our own app id, so nobody blocks 
 
 // ---- provided by app.c -------------------------------------------------------
 #define APP_W 300
+#define WIN_BUTTONS_W 46          // minimize and close, drawn by the app in the top right corner
 #define APP_H 400
 enum { KEY_NONE, KEY_BACK, KEY_ENTER, KEY_TAB, KEY_ESC, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT };
 typedef struct {
@@ -69,4 +72,5 @@ bool cat_step(Cat *k, uint32_t now);       // true when the picture changed
 void cat_draw(Canvas *c, const Cat *k);    // into a CAT_W x CAT_H canvas
 int app_who(void);
 bool app_hand_cursor(void);
+bool app_drag_ok(int x, int y);           // a press here moves the window (the empty top band)
 int app_selftest(const char *canvas_base_url);   // writes selftest.txt next to the save; returns failures

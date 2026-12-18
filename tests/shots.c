@@ -33,6 +33,8 @@ void plat_autostart(bool on) { (void)on; }
 static int lang = 2;
 int plat_ui_lang(void) { return lang; }
 void plat_show_main(void) {}
+void plat_hide_main(void) {}
+void plat_minimize_main(void) {}
 void plat_quit(void) {}
 void plat_sleep(int ms) { (void)ms; }
 const char *plat_self_id(void) { return "notmeow.exe"; }
