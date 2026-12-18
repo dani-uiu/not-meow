@@ -740,7 +740,7 @@ static void settings_screen(i64 now) {
     // canvas
     hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
     label(12, y, "Canvas", MUTED); y += 12;
-    field(30, 12, y, APP_W - 24, M.s.canvas_url, sizeof M.s.canvas_url, T("experiencia21.tec.mx", "school.instructure.com"), false); y += 20;
+    field(30, 12, y, APP_W - 24, M.s.canvas_url, sizeof M.s.canvas_url, T("Dirección de Canvas de tu escuela", "Your school's Canvas address"), false); y += 20;
     field(31, 12, y, APP_W - 24, M.s.canvas_token, sizeof M.s.canvas_token, T("Token de acceso", "Access token"), true); y += 20;
     if (button(12, y, 70, 16, T("Probar", "Test"), B_PLAIN)) {
         changed();
