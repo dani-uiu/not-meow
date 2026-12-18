@@ -463,7 +463,7 @@ static int plan_widget(int y, Plan *p, i64 now, int kind, int fixed_day) {
         field(13, 190, y, 60, p->clock, sizeof p->clock, "17:00", false);
         y += 22;
         i64 at = plan_time(p, now);
-        const char *s = at >= 0 && !in_hours(&M.s, at) ? T("Esa hora está fuera del horario del gato: empezará a tapar cuando empiece tu horario.", "That is outside the cat's hours: it starts covering when your hours begin.")
+        const char *s = at >= 0 && !in_hours(&M.s, at) ? T("Esa hora está fuera del horario de oficina: empezará a tapar cuando empiece.", "That is outside office hours: it starts covering when office hours begin.")
                                                        : T("El gato tapa desde esa hora hasta que la acabes.", "The cat covers from then until you finish it.");
         y += wrap(12, y, APP_W - 24, s, MUTED, 3);
     } else if (p->mode == PLAN_BLOCK) {
@@ -482,7 +482,7 @@ static int plan_widget(int y, Plan *p, i64 now, int kind, int fixed_day) {
             y += wrap(12, y, APP_W - 24, b, MUTED, 2);
         }
     } else {
-        if (kind == KIND_TIME) str_copy(b, T("El gato tapa todo ese día, dentro de tu horario.", "The cat covers all that day, inside your hours."), sizeof b);
+        if (kind == KIND_TIME) str_copy(b, T("El gato tapa todo ese día, dentro del horario de oficina.", "The cat covers all that day, inside office hours."), sizeof b);
         else snprintf(b, sizeof b, T("El gato tapa solo en las últimas %d horas antes de la entrega.", "The cat only covers in the last %d hours before it is due."), M.s.net_hours);
         y += wrap(12, y, APP_W - 24, b, MUTED, 3);
     }
@@ -534,7 +534,7 @@ static void home(i64 now) {
     else if (now < M.s.pause_until) { char t2[8]; When w = when_of(M.s.pause_until); fmt_clock(w.h * 60 + w.mi, t2); snprintf(b, sizeof b, T("Saliste por emergencia. El gato vuelve a las %s.", "You used the emergency exit. The cat is back at %s."), t2); state = b; }
     else if (bw) { i64 u = 0; block_phase(bw, now, &u); char t2[8]; When w = when_of(u); fmt_clock(w.h * 60 + w.mi, t2); snprintf(b, sizeof b, T("Turno de trabajo en %s hasta las %s.", "Work turn in %s until %s."), block_title(bw), t2); state = b; }
     else if (br) { char t2[8]; When w = when_of(rest_until); fmt_clock(w.h * 60 + w.mi, t2); snprintf(b, sizeof b, T("Descanso en %s hasta las %s. El gato te deja libre.", "Break in %s until %s. The cat leaves you alone."), block_title(br), t2); state = b; }
-    else if (!hours) state = T("Fuera de tu horario. El gato duerme.", "Outside your hours. The cat is asleep.");
+    else if (!hours) state = T("Fuera del horario de oficina. El gato duerme.", "Outside office hours. The cat is asleep.");
     else if (block) state = n == 1 ? T("El gato está echado en tus apps hasta que acabes esto.", "The cat is lying on your apps until you finish this.") : T("El gato está echado en tus apps hasta que acabes esto.", "The cat is lying on your apps until you finish these.");
     else if (M.n) state = T("Nada pendiente por ahora. Tus apps están libres.", "Nothing due right now. Your apps are free.");
     else state = T("Agrega lo que tienes que hacer y el gato se encarga.", "Add what you have to do and the cat takes care of the rest.");
@@ -560,7 +560,7 @@ static void home(i64 now) {
     static int list_scroll;
     int list_h = APP_H - 34 - top;
     int total = k * 30;
-    if (hit(0, top, APP_W, list_h)) list_scroll -= ui.in->wheel * 30;
+    if (over_area(0, top, APP_W, list_h)) list_scroll -= ui.in->wheel;
     if (list_scroll > total - list_h) list_scroll = total - list_h;
     if (list_scroll < 0) list_scroll = 0;
     if (!k) text_wrap(c, T("Aún no tienes tareas. Las de Canvas llegan solas cuando conectes tu cuenta en Ajustes.", "No tasks yet. Canvas assignments arrive by themselves once you connect your account in Settings."), 12, y + 6, APP_W - 24, MUTED, 3);
@@ -830,7 +830,7 @@ static void cal_screen(i64 now) {
     int y = 40;
     if (ncal < 0) { wrap(12, y, APP_W - 24, ical_msg[0] ? ical_msg : T("Leyendo tu calendario...", "Reading your calendar..."), MUTED, 4); return; }
     if (!ncal) { wrap(12, y, APP_W - 24, T("No hay nada en las próximas dos semanas.", "Nothing in the next two weeks."), MUTED, 3); return; }
-    if (hit(0, 36, APP_W, APP_H - 36)) ui.scroll -= ui.in->wheel * 26;
+    if (over_area(0, 36, APP_W, APP_H - 36)) ui.scroll -= ui.in->wheel;
     if (ui.scroll > ncal * 26 - (APP_H - 80)) ui.scroll = ncal * 26 - (APP_H - 80);
     if (ui.scroll < 0) ui.scroll = 0;
     y += wrap(12, y, APP_W - 24, T("Elige uno para hacerlo tarea:", "Pick one to make it a task:"), MUTED, 2);
@@ -862,7 +862,7 @@ static void cal_screen(i64 now) {
 
 static void settings_screen(i64 now) {
     bool locked = should_block(&M, now);
-    if (hit(0, 32, APP_W, APP_H)) ui.scroll -= ui.in->wheel * 30;
+    if (over_area(0, 32, APP_W, APP_H - 32)) ui.scroll -= ui.in->wheel;
     if (ui.scroll > content_h - APP_H + 20) ui.scroll = content_h - APP_H + 20;
     if (ui.scroll < 0) ui.scroll = 0;
     int y = 40;
@@ -883,15 +883,17 @@ static void settings_screen(i64 now) {
     for (int i = 0; i < cats; i++) { int who = order[i]; label(12 + i * 46 + (44 - text_w(names[who])) / 2, y, names[who], who == M.s.who ? INK : MUTED); }
     y += 18;
     // hours
-    label(12, y, T("Horario del gato", "The cat's hours"), MUTED); y += 12;
-    label(12, y + 4, T("de", "from"), INK);
+    label(12, y, T("Horario de oficina", "Office hours"), MUTED); y += 12;
+    const char *from = T("de", "from"), *to = T("a", "to");
+    int fx = 12 + text_w(from) + 6, tx = fx + 62 + 6, ex = tx + text_w(to) + 6;
+    label(12, y + 4, from, INK);
     if (!locked) {
-        field(20, 30, y, 50, f_start, sizeof f_start, "8:00", false);
-        label(88, y + 4, T("a", "to"), INK);
-        field(21, 100, y, 50, f_end, sizeof f_end, "21:30", false);
+        field(20, fx, y, 62, f_start, sizeof f_start, "8:00", false);
+        label(tx, y + 4, to, INK);
+        field(21, ex, y, 62, f_end, sizeof f_end, "21:30", false);
         int a = parse_hhmm(f_start), z = parse_hhmm(f_end);
         if (a >= 0 && z >= 0 && (a != M.s.day_start || z != M.s.day_end)) { M.s.day_start = a; M.s.day_end = z >= 1440 ? 1439 : z; changed(); }
-    } else { char s1[8], s2[8]; fmt_clock(M.s.day_start, s1); fmt_clock(M.s.day_end, s2); snprintf(b, sizeof b, T("%s a %s", "%s to %s"), s1, s2); label(30, y + 4, b, INK); }
+    } else { char s1[8], s2[8]; fmt_clock(M.s.day_start, s1); fmt_clock(M.s.day_end, s2); snprintf(b, sizeof b, T("%s a %s", "%s to %s"), s1, s2); label(fx, y + 4, b, INK); }
     y += 22;
     label(12, y, T("Lo que no planees empieza a tapar", "What you do not plan starts covering"), MUTED); y += 12;
     snprintf(b, sizeof b, T("%d horas antes", "%d hours before"), M.s.net_hours);
@@ -913,7 +915,7 @@ static void settings_screen(i64 now) {
     }
     if (M.s.blocks < BLOCKS_MAX && button(12, y, 110, 18, T("Nuevo bloque", "New block"), B_PLAIN)) { block_load(0, S_SETTINGS); go(S_BLOCK); return; }
     y += 28;
-    if (locked) { y += wrap(12, y, APP_W - 24, T("Mientras el gato está echado no puedes quitar apps, testigos ni acortar el horario.", "While the cat is lying down you cannot remove apps or witnesses or shorten its hours."), ACCENT, 3) + 4; }
+    if (locked) { y += wrap(12, y, APP_W - 24, T("Mientras el gato está echado no puedes quitar apps, testigos ni acortar el horario de oficina.", "While the cat is lying down you cannot remove apps or witnesses or shorten office hours."), ACCENT, 3) + 4; }
     // apps
     hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
     label(12, y, T("Apps que tapa el gato", "Apps the cat covers"), MUTED); y += 14;
@@ -951,6 +953,7 @@ static void settings_screen(i64 now) {
     hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
     label(12, y, T("Calendario (enlace iCal)", "Calendar (iCal link)"), MUTED); y += 12;
     field(40, 12, y, APP_W - 24, M.s.ical_url, sizeof M.s.ical_url, T("Dirección secreta en formato iCal", "Secret address in iCal format"), true); y += 20;
+    if (!M.s.ical_url[0] && ui.edited) { ical_msg[0] = 0; ncal = -1; }   // emptied: forget the old answer
     if (button(12, y, 70, 16, T("Probar", "Test"), B_PLAIN)) { changed(); if (M.s.ical_url[0]) { ncal = -1; str_copy(ical_msg, T("Probando...", "Testing..."), sizeof ical_msg); enqueue(JOB_ICAL, 0); } }
     y += 20;
     if (ical_msg[0]) y += wrap(12, y, APP_W - 24, ical_msg, ncal >= 0 ? GOOD : ACCENT, 3) + 2;
@@ -992,7 +995,7 @@ static void apps_screen(void) {
     title_bar(T("Apps que tapa el gato", "Apps the cat covers"));
     int y = 40;
     y += wrap(12, y, APP_W - 24, T("Estas son las que tienes abiertas. Toca las que el gato debe tapar.", "These are the ones you have open. Tap the ones the cat should cover."), MUTED, 3) + 4;
-    if (hit(0, y, APP_W, APP_H - y - 34)) ui.scroll -= ui.in->wheel * 20;
+    if (over_area(0, y, APP_W, APP_H - y - 34)) ui.scroll -= ui.in->wheel;
     if (ui.scroll > nrunning * 20 - (APP_H - y - 40)) ui.scroll = nrunning * 20 - (APP_H - y - 40);
     if (ui.scroll < 0) ui.scroll = 0;
     int top = y;
@@ -1171,6 +1174,7 @@ static void welcome_screen(i64 now) {
         y += numbered(y, 2, T("Baja a Integrar el calendario.", "Scroll to Integrate calendar."));
         y += numbered(y, 3, T("Copia la Dirección secreta en formato iCal y pégala aquí. No la compartas.", "Copy the Secret address in iCal format and paste it here. Keep it to yourself."));
         field(52, 12, y, APP_W - 24, M.s.ical_url, sizeof M.s.ical_url, T("Dirección secreta en formato iCal", "Secret address in iCal format"), true); y += 22;
+        if (!M.s.ical_url[0] && ui.edited) { ical_msg[0] = 0; ncal = -1; }   // emptied: forget the old answer
         if (button(12, y, 70, 16, T("Probar", "Test"), B_PLAIN)) { changed(); if (M.s.ical_url[0]) { ncal = -1; str_copy(ical_msg, T("Probando...", "Testing..."), sizeof ical_msg); enqueue(JOB_ICAL, 0); } }
         y += 20;
         if (ical_msg[0]) wrap(12, y, APP_W - 24, ical_msg, ncal >= 0 ? GOOD : ACCENT, 2);
@@ -1216,7 +1220,7 @@ static void plan_screen(i64 now) {
 static void block_screen(i64 now) {
     Block *cur = block_find(&M.s, bz.id);
     bool busy = cur && block_working(&M, now) == cur;     // in a work turn: it stays as it is until the break
-    if (hit(0, 32, APP_W, APP_H - 66)) ui.scroll -= ui.in->wheel * 30;
+    if (over_area(0, 32, APP_W, APP_H - 66)) ui.scroll -= ui.in->wheel;
     if (ui.scroll > content_h - (APP_H - 34) + 10) ui.scroll = content_h - (APP_H - 34) + 10;
     if (ui.scroll < 0) ui.scroll = 0;
     char b[200];
@@ -1356,6 +1360,7 @@ bool app_frame(Canvas *c, const Input *in) {
         box(c, 12, y, w, h, INK, 0);
         text_wrap(c, msg, 20, y + 6, w - 16, CREAM, 4);
     }
+    if (ui.edited) changed();
     ui_end();
     return screen == S_LUNA || screen == S_EXIT || (in->mx >= 0 && ui.focus) || job.type || true;
 }

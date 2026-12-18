@@ -25,7 +25,7 @@ También hay una salida de emergencia. Te pide esperar un minuto, luego el gato 
 Tener algo para dentro de dos días no quiere decir que lo vayas a hacer ahora, así que tú eliges desde cuándo cuenta cada tarea:
 
 - **A una hora**: "la hago el martes a las 5". El gato se echa desde esa hora hasta que la acabes.
-- **En un bloque de trabajo**: un rato con varias tareas, por ejemplo entre semana de 4 a 7, en turnos de 50 minutos con descansos de 10. El gato tapa en los turnos de trabajo y te deja libre en los descansos. Un bloque cuenta aunque caiga fuera del horario del gato, porque tú lo elegiste.
+- **En un bloque de trabajo**: un rato con varias tareas, por ejemplo entre semana de 4 a 7, en turnos de 50 minutos con descansos de 10. El gato tapa en los turnos de trabajo y te deja libre en los descansos. Un bloque cuenta aunque caiga fuera del horario de oficina, porque tú lo elegiste.
 - **Sin planear**: una entrega solo cuenta en sus últimas 12 horas (se cambia en Ajustes). Un bloque de enfoque cuenta todo su día.
 
 Cuando una tarea ya está contando, no se puede mover para más tarde.

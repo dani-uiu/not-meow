@@ -4,7 +4,7 @@
 #include "gfx.h"
 #include "plat.h"
 
-typedef struct { Canvas *c; const Input *in; int scroll; int focus, focus_next; bool hand; } Ui;
+typedef struct { Canvas *c; const Input *in; int scroll; int focus, focus_next; bool hand; bool edited; } Ui;
 extern Ui ui;
 
 bool hit(int x, int y, int w, int h);
@@ -13,6 +13,8 @@ bool button(int x, int y, int w, int h, const char *label, int style);
 bool link_text(int x, int y, const char *label);
 // A one-line text field. id must be unique on the screen. Returns true when Enter is pressed in it.
 bool field(int id, int x, int y, int w, char *buf, int cap, const char *hint, bool secret);
+// Is the pointer in this part of the window? Screen coordinates, not moved by the scroll.
+bool over_area(int x, int y, int w, int h);
 bool toggle(int x, int y, const char *label, bool *v);
 // "−  value  +" ; returns true when it changed.
 bool stepper(int x, int y, int w, const char *value, int *n, int lo, int hi, int step);

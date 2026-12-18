@@ -418,7 +418,9 @@ static LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_MOUSELEAVE: tracking = false; if (!in.down) in.mx = in.my = -1; main_dirty = true; return 0;
     case WM_LBUTTONDOWN: SetCapture(h); in.down = in.pressed = true; in.mx = GET_X_LPARAM(lp) / S; in.my = GET_Y_LPARAM(lp) / S; main_dirty = true; return 0;
     case WM_LBUTTONUP: ReleaseCapture(); in.down = false; main_dirty = true; return 0;
-    case WM_MOUSEWHEEL: in.wheel += GET_WHEEL_DELTA_WPARAM(wp) / 40; main_dirty = true; return 0;
+    case WM_MOUSEWHEEL: {          // 120 a notch is 40 pixels; touchpads send small steps, so keep the rest
+        static int rest; rest += GET_WHEEL_DELTA_WPARAM(wp); in.wheel += rest / 3; rest %= 3; main_dirty = true; return 0;
+    }
     case WM_KEYDOWN:
         if (wp == VK_UP) in.key = KEY_UP;
         else if (wp == VK_DOWN) in.key = KEY_DOWN;

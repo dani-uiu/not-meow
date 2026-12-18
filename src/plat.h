@@ -37,7 +37,7 @@ enum { KEY_NONE, KEY_BACK, KEY_ENTER, KEY_TAB, KEY_ESC, KEY_UP, KEY_DOWN, KEY_LE
 typedef struct {
     int mx, my;                // art pixels, inside the main window
     bool down, pressed;        // button held / went down this frame
-    int wheel;                 // + up
+    int wheel;                 // pixels of the art to scroll, + up
     int key;                   // KEY_*
     char text[1024];           // typed or pasted text, UTF-8
 } Input;

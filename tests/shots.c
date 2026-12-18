@@ -3,6 +3,7 @@
 // with a pretend platform, so the screens can be looked at without Windows or a Mac.
 #include "../src/plat.h"
 #include "../src/sprites.h"
+#include "../src/ui.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,8 +59,35 @@ static void save(const Canvas *c, const char *name, int S) {
 }
 static Input none(void) { Input in; memset(&in, 0, sizeof in); in.mx = in.my = -1; return in; }
 
+// Text fields and scrolling, on their own.
+static int ui_checks(void) {
+    int bad = 0;
+    Canvas c = canvas_new(APP_W, APP_H);
+    char buf[300]; memset(buf, 'a', 150); buf[150] = 0;
+    // a long secret: every Backspace changes what you see
+    Input in = none(); ui.focus = 7;
+    ui_begin(&c, &in); field(7, 12, 50, 200, buf, sizeof buf, "x", true); ui_end();
+    Canvas before = canvas_new(APP_W, APP_H); memcpy(before.px, c.px, sizeof(u32) * APP_W * APP_H);
+    in.key = KEY_BACK; ui_begin(&c, &in); field(7, 12, 50, 200, buf, sizeof buf, "x", true); bool ed = ui.edited; ui_end();
+    in.key = 0; ui_begin(&c, &in); field(7, 12, 50, 200, buf, sizeof buf, "x", true); ui_end();
+    if (strlen(buf) != 149 || !ed) { puts("FAIL backspace"); bad++; }
+    if (!memcmp(before.px, c.px, sizeof(u32) * APP_W * APP_H)) { puts("FAIL backspace does not show on a long secret"); bad++; }
+    canvas_free(&before);
+    // the little x empties it in one click, also scrolled
+    ui.scroll = 100; in = none(); in.mx = 12 + 200 - 8; in.my = 150 - 100 + 8; in.pressed = true;
+    ui_begin(&c, &in); field(7, 12, 150, 200, buf, sizeof buf, "x", true); ed = ui.edited; ui_end();
+    if (buf[0] || !ed) { puts("FAIL clear button"); bad++; }
+    // the wheel area does not move with the scroll
+    in = none(); in.mx = 100; in.my = 350; ui.in = &in;
+    if (!over_area(0, 32, APP_W, APP_H - 32)) { puts("FAIL wheel area"); bad++; }
+    ui.scroll = 0; ui.focus = ui.focus_next = 0;
+    canvas_free(&c);
+    return bad;
+}
+
 int main(void) {
     mkdir("build", 0755); mkdir("build/shots", 0755);
+    if (ui_checks()) return 1;
     setenv("TZ", "America/Mexico_City", 1); tzset();
     fake_now = time_of(2027, 1, 13, 10, 20, 0);
     setenv("NOTMEOW_DEMO", "1", 1);
@@ -102,8 +130,9 @@ int main(void) {
         app_debug_witness("Mamá"); app_frame(&c, &in);
         char n[64]; snprintf(n, sizeof n, "12-qr-%s", sfx); save(&c, n, 2);
         // settings scrolled down
+        str_copy(m->s.ical_url, "https://calendar.google.com/calendar/ical/ejemplo%40gmail.com/private-0123456789abcdef0123456789abcdef/basic.ics", URL_MAX);
         app_debug_screen(3, 0);
-        Input wheel = none(); wheel.mx = 100; wheel.my = 200; wheel.wheel = -12;
+        Input wheel = none(); wheel.mx = 100; wheel.my = 200; wheel.wheel = -360;
         app_frame(&c, &wheel); app_frame(&c, &in);
         snprintf(n, sizeof n, "13-ajustes-abajo-%s", sfx); save(&c, n, 2);
         // the note and the cat on a covered window

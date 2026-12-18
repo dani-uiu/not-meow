@@ -244,8 +244,11 @@ static bool main_dirty = true;
 - (void)mouseDown:(NSEvent *)e { [self at:e]; in.down = in.pressed = true; }
 - (void)mouseUp:(NSEvent *)e { [self at:e]; in.down = false; }
 - (void)scrollWheel:(NSEvent *)e {
-    double d = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY / 8 : e.scrollingDeltaY * 3;
-    in.wheel += (int)d; main_dirty = true;
+    // trackpads move with the finger; a mouse wheel moves 20 pixels a line. Keep the part under a pixel.
+    static double rest;
+    rest += e.hasPreciseScrollingDeltas ? e.scrollingDeltaY / S : e.scrollingDeltaY * 20;
+    int whole = (int)rest; rest -= whole;
+    in.wheel += whole; main_dirty = true;
 }
 static void add_text(const char *u8) {
     size_t have = strlen(in.text), add = strlen(u8);
