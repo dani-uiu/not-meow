@@ -129,6 +129,14 @@ try {
     await shot(popup, 'ext-ventana-libre');
     state('blocking');
     ok(await until(true, 10000), 'the cat comes back to an open page');
+    const gatoEn = () => page.evaluate(() => document.documentElement.getAttribute('data-not-meow-gato'));
+    ok(await gatoEn() === 'misifus', 'the page shows the cat picked in the app');
+    state('triki');
+    let g = null;
+    for (let t = 0; t < 10000 && g !== 'triki'; t += 250) { g = await gatoEn(); if (g !== 'triki') await sleep(250); }
+    ok(g === 'triki', 'picking another cat in the app changes the cat on a covered page at once');
+    await sleep(600);
+    await shot(page, 'ext-tapado-triki');
     state('old');
     ok(await until(false, 10000), 'with the app closed the cat never covers');
   }
@@ -136,7 +144,43 @@ try {
   console.log('FAIL', e && e.stack || e); fails++;
 } finally {
   await browser.close();
-  server.close();
 }
+
+// Chrome only puts the cat into pages that load after the extension arrives. A page that
+// was already open (like a YouTube tab when you install it) has to get it without a reload.
+if (!appMode) {
+  state('blocking');
+  const b2 = await puppeteer.launch({
+    headless: true, defaultViewport: null, pipe: true, userDataDir: profile, enableExtensions: true,
+    env: { ...process.env, NOTMEOW_DIR: data },
+    args: ['--no-sandbox', '--lang=es-MX'],
+  });
+  try {
+    const abierta = await b2.newPage();
+    await abierta.goto(url);
+    await sleep(500);
+    await b2.installExtension(ext);
+    const t = await b2.waitForTarget(t => t.type() === 'service_worker' && t.url().startsWith(`chrome-extension://${ID}/`), { timeout: 20000 });
+    ok(true, 'the extension installs with its fixed id while a page is open');
+    const w = await t.worker();
+    for (let i = 0; i < 40 && !(await w.evaluate(() => !!(globalThis.chrome && chrome.storage && chrome.storage.local))); i++) await sleep(250);
+    await w.evaluate(() => chrome.storage.local.set({ sitios: ['127.0.0.1'] }));
+    const tapada = () => abierta.evaluate(() => document.documentElement.getAttribute('data-not-meow') === 'tapado');
+    let si = false;
+    for (let t = 0; t < 15000 && !si; t += 250) { si = await tapada(); if (!si) await sleep(250); }
+    ok(si, 'a page that was open before the extension arrived gets the cat without a reload');
+    await sleep(1500);
+    ok(await abierta.evaluate(() => document.querySelectorAll('not-meow-gato').length) === 1, 'only one cat on that page');
+    state('free');
+    let no = false;
+    for (let t = 0; t < 10000 && !no; t += 250) { no = !(await tapada()); if (!no) await sleep(250); }
+    ok(no, 'and it leaves again when the tasks are done');
+  } catch (e) {
+    console.log('FAIL', e && e.stack || e); fails++;
+  } finally {
+    await b2.close();
+  }
+}
+server.close();
 console.log(fails ? `${fails} failed` : 'all ok');
 process.exit(fails ? 1 : 0);

@@ -1,6 +1,7 @@
 // The extension's helper on Linux, for the browser checks in the automatic build.
 // It is the same host code the Mac uses. Two extra modes stand in for the app:
-//   host_posix --state blocking|free|old DIR   writes navegador.json the way the app does
+//   host_posix --state blocking|triki|free|old DIR   writes navegador.json the way the app does
+//                                     (triki: blocking, with Triki as the cat)
 //   host_posix --manifest EXE DIR              writes the Chrome manifest into DIR
 // Started by a browser (any other arguments), it is the host and reads NOTMEOW_DIR.
 #include "../src/bridge.h"
@@ -29,6 +30,7 @@ int main(int argc, char **argv) {
         Model m; model_defaults(&m);
         i64 now = now_s();
         m.s.day_start = 0; m.s.day_end = 1439;
+        if (!strcmp(argv[2], "triki")) m.s.who = 1;   // Triki
         if (strcmp(argv[2], "free")) {
             Task *t = task_add(&m);
             t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = now - 60; t->due = now + 3600;

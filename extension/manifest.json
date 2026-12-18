@@ -7,7 +7,7 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjVD7QvFYjqUhUcwHB2iHTPIpOYK7F9mKIc6EM+82JWD9PrIocXmO4OZZtb6GYZu7tzHT/iBtLnf3OpTs2naJhWzp9VU5aizu/y7a8LkU/hztb48oFnuVYR4S9oc6EUgo2TrFKasA1T8orGcvvfRAfZHsyB6bkqd/a65bD6ApooXS3ySnrFEknOQKvc+pW+KLalJHNrjrm4FB3EC3zHai7l3NKRpk1mlRYBkjJ3qfTKNvFLshUF/VqrHYEPvPAcD9Nt9n71wKkQW/GGJj7WV9cSw9//xRDu5OWN5vfIKm9HoorPTdBRxypXsKb3bILrqhGQm2MsiYmK0QDOmvRT+IRwIDAQAB",
   "icons": { "16": "iconos/icono16.png", "32": "iconos/icono32.png", "48": "iconos/icono48.png", "128": "iconos/icono128.png" },
   "background": { "service_worker": "fondo.js" },
-  "permissions": ["nativeMessaging", "storage", "alarms"],
+  "permissions": ["nativeMessaging", "storage", "alarms", "scripting"],
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
     { "matches": ["<all_urls>"], "js": ["comun.js", "tapar.js"], "run_at": "document_start" }

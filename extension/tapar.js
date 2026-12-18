@@ -2,13 +2,14 @@
 // something when the page is one of your sites and the app says to cover.
 'use strict';
 (() => {
-  if (window.top !== window) return;
+  if (window.top !== window || window.__notMeow) return;   // once per page, even when added again
+  window.__notMeow = true;
   // One art pixel in CSS pixels: a whole number of screen pixels, like the app's own cover.
   const S = Math.max(1, Math.floor(2 * (window.devicePixelRatio || 1) + 0.5)) / (window.devicePixelRatio || 1);
   const px = n => `${n * S}px`;
-  const host = location.hostname;
-  let estado = null, sitios = [], gatos = null;
-  let raiz = null, sombra = null, animando = null, vigila = null, overflowViejo = null;
+  let host = location.hostname;
+  let estado = null, sitios = [], gatos = null, gatoPuesto = null;
+  let raiz = null, sombra = null, animando = null, vigila = null;
 
   const P = NM.PALETA;
   const tela = 'data:image/svg+xml,' + encodeURIComponent(
@@ -113,7 +114,12 @@
   }
 
   async function poner() {
-    if (raiz) { llenar(sombra); if (!raiz.isConnected) document.documentElement.appendChild(raiz); return; }
+    if (raiz) {
+      llenar(sombra);
+      if ((estado && estado.gato || 'misifus') !== gatoPuesto) echarGato(true);   // you picked another cat in the app
+      if (!raiz.isConnected) document.documentElement.appendChild(raiz);
+      return;
+    }
     await Promise.all([cargarGatos(), cargarLetra()]);
     if (raiz || !NM.tapar(estado, sitios, host)) return;
     raiz = document.createElement('not-meow-gato');
@@ -129,17 +135,16 @@
         </div>
       </div>`;
     llenar(sombra);
-    const quien = (estado && estado.gato) || 'misifus';
     const gato = sombra.querySelector('.gato');
-    const echar = () => animar(gato, quien, 'echado');
-    animar(gato, quien, 'llegar', echar);
-    const molestar = () => animar(gato, quien, 'molesto', echar);
+    echarGato(false);
+    const molestar = () => animar(gato, gatoPuesto, 'molesto', () => animar(gato, gatoPuesto, 'echado'));
     gato.addEventListener('click', molestar);
     sombra.querySelector('.velo').addEventListener('click', e => { if (e.target.classList.contains('velo')) molestar(); });
     sombra.querySelector('button').addEventListener('click', () => chrome.runtime.sendMessage({ tipo: 'cerrar' }));
     document.documentElement.appendChild(raiz);
-    overflowViejo = document.documentElement.style.overflow;
-    document.documentElement.style.overflow = 'hidden';
+    const doc = document.documentElement;
+    if (!doc.hasAttribute('data-not-meow-overflow')) doc.setAttribute('data-not-meow-overflow', doc.style.overflow || '');
+    doc.style.overflow = 'hidden';
     window.addEventListener('keydown', teclas, true);
     window.addEventListener('keypress', teclas, true);
     callar();
@@ -147,23 +152,60 @@
     document.documentElement.setAttribute('data-not-meow', 'tapado');
   }
 
+  // The cat of the app, arriving (first time) or just lying down (after you change cats).
+  function echarGato(yaEstaba) {
+    const gato = sombra && sombra.querySelector('.gato');
+    if (!gato) return;
+    const quien = (estado && estado.gato) || 'misifus';
+    gatoPuesto = quien;
+    document.documentElement.setAttribute('data-not-meow-gato', quien);
+    const echar = () => animar(gato, quien, 'echado');
+    if (yaEstaba) echar(); else animar(gato, quien, 'llegar', echar);
+  }
+
   function quitar() {
     if (!raiz) return;
     clearTimeout(animando); clearInterval(vigila);
-    raiz.remove(); raiz = null; sombra = null;
-    document.documentElement.style.overflow = overflowViejo || '';
+    raiz.remove(); raiz = null; sombra = null; gatoPuesto = null;
+    const doc = document.documentElement;
+    if (!document.querySelector('not-meow-gato') && doc.hasAttribute('data-not-meow-overflow')) {
+      doc.style.overflow = doc.getAttribute('data-not-meow-overflow');
+      doc.removeAttribute('data-not-meow-overflow');
+    }
     window.removeEventListener('keydown', teclas, true);
     window.removeEventListener('keypress', teclas, true);
     document.documentElement.removeAttribute('data-not-meow');
+    document.documentElement.removeAttribute('data-not-meow-gato');
   }
 
-  function aplicar() { if (NM.tapar(estado, sitios, host)) poner(); else quitar(); }
+  function aplicar() { host = location.hostname; if (NM.tapar(estado, sitios, host)) poner(); else quitar(); }
 
-  chrome.storage.local.get(['estado', 'sitios']).then(r => { estado = r.estado || null; sitios = r.sitios || []; aplicar(); });
-  chrome.storage.onChanged.addListener((cambios, area) => {
+  // Is this copy still tied to the extension? After the extension updates, the old copy in an
+  // open page stops hearing anything; it steps aside and the new copy takes over.
+  function viva() { try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; } }
+  let latido = null;
+  function leer() {
+    if (!viva()) { apagar(); return; }
+    chrome.storage.local.get(['estado', 'sitios']).then(r => { estado = r.estado || null; sitios = r.sitios || []; aplicar(); }).catch(() => {});
+  }
+  function escuchar(cambios, area) {
     if (area !== 'local') return;
     if (cambios.estado) estado = cambios.estado.newValue || null;
     if (cambios.sitios) sitios = cambios.sitios.newValue || [];
     aplicar();
-  });
+  }
+  function alVolver() { if (!document.hidden) leer(); }
+  function apagar() {
+    quitar(); clearInterval(latido);
+    document.removeEventListener('visibilitychange', alVolver);
+    window.removeEventListener('pageshow', leer);
+    window.removeEventListener('popstate', aplicar);
+    window.__notMeow = false;
+  }
+  leer();
+  chrome.storage.onChanged.addListener(escuchar);
+  document.addEventListener('visibilitychange', alVolver);      // a tab you come back to
+  window.addEventListener('pageshow', leer);                     // a page brought back with Back
+  window.addEventListener('popstate', aplicar);
+  latido = setInterval(() => { if (!viva()) apagar(); }, 2000);
 })();
