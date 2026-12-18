@@ -17,6 +17,34 @@ jobs:
       - name: Canvas self test over real HTTP
         run: make selftest
 
+  # The browser extension in Chrome for Testing, against the same helper code the Mac uses.
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the helper
+        run: make host
+      - name: Extension logic
+        run: node -e "const N=require('./extension/comun.js'); const a=require('assert'); a.equal(N.sitio('https://www.YouTube.com/watch?v=1'),'youtube.com'); a.ok(N.coincide('m.youtube.com',['youtube.com'])); a.ok(!N.coincide('notyoutube.com',['youtube.com'])); console.log('ok')"
+      - name: Install Chrome for Testing
+        run: npm install --prefix tests/extension
+      - name: Cover a page and take pictures
+        run: node tests/extension/e2e.mjs --ext extension --data ci-ext --out ext-shots --host build/host_posix
+      - name: Pack the extension
+        run: |
+          pip install pillow >/dev/null
+          python3 tools/extension.py --zip not-meow-chrome.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extension
+          path: |
+            not-meow-chrome.zip
+            ext-shots/*.png
+
   windows:
     runs-on: windows-latest
     steps:
@@ -34,6 +62,29 @@ jobs:
           Get-Content "$env:NOTMEOW_DIR\selftest.txt"
           Stop-Process $srv -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "self test failed: $($p.ExitCode)" }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The extension with the real app
+        shell: pwsh
+        run: |
+          $env:NOTMEOW_DIR = "$PWD\ci-ext"
+          $env:NOTMEOW_DEMO = "1"
+          $app = Start-Process .\NotMeow.exe -PassThru
+          Start-Sleep 4
+          $key = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\dev.daniui.notmeow"
+          $m = (Get-Item $key).GetValue("")
+          "registered: $m"; Get-Content $m
+          Get-Content "$env:NOTMEOW_DIR\navegador.json"
+          foreach ($k in "Google\Chrome for Testing", "Chromium") {
+            $p = "HKCU:\Software\$k\NativeMessagingHosts\dev.daniui.notmeow"
+            New-Item -Force $p | Out-Null; Set-Item $p -Value $m
+          }
+          npm install --prefix tests/extension
+          node tests/extension/e2e.mjs --ext extension --data ci-ext --out ext-shots --app; $s = $LASTEXITCODE
+          if ($app.HasExited) { throw "Not Meow closed by itself" }
+          Stop-Process $app; Start-Sleep 1
+          exit $s
       - name: Cover Notepad and take pictures
         shell: powershell
         run: |
@@ -102,6 +153,18 @@ jobs:
           cat ci-self/selftest.txt
           kill $SRV
           exit $S
+      - name: The extension's helper answers
+        run: |
+          NOTMEOW_DIR=$PWD/ci-ext NOTMEOW_DEMO=1 "build/Not Meow.app/Contents/MacOS/NotMeow" --login & APP=$!
+          sleep 4
+          ls ~/Library/Application\ Support/*/NativeMessagingHosts ~/Library/Application\ Support/*/*/NativeMessagingHosts 2>/dev/null || echo "no browser folders here"
+          NOTMEOW_DIR=$PWD/ci-ext python3 -c "
+          import subprocess, struct, json, sys
+          p = subprocess.Popen(['build/Not Meow.app/Contents/MacOS/NotMeow', 'chrome-extension://ghabgagknoabkbamhibhdfkknmafjifn/'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+          n = struct.unpack('<I', p.stdout.read(4))[0]; m = json.loads(p.stdout.read(n)); print(m)
+          p.stdin.close(); p.wait(timeout=5)
+          sys.exit(0 if m.get('app') and m.get('bloquea') and p.returncode == 0 else 1)"
+          S=$?; kill $APP; sleep 1; exit $S
       - name: Cover TextEdit and take pictures
         run: |
           echo "Tarea pendiente" > /tmp/notas.txt
@@ -133,7 +196,7 @@ jobs:
   # A tag like v0.1.0 makes a draft release with both downloads. It stays a draft until someone publishes it by hand.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [checks, windows, mac]
+    needs: [checks, extension, windows, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -147,10 +210,14 @@ jobs:
         with:
           name: mac
           path: dl/mac
+      - uses: actions/download-artifact@v4
+        with:
+          name: extension
+          path: dl/extension
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V=${GITHUB_REF_NAME#v}
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Not Meow $V" --notes "" \
-            dl/windows/NotMeow.exe "$(find dl/mac -name NotMeow-mac.zip | head -1)"
+            dl/windows/NotMeow.exe "$(find dl/mac -name NotMeow-mac.zip | head -1)" dl/extension/not-meow-chrome.zip

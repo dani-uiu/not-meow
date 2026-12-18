@@ -3,3 +3,6 @@ build/
 ci-*/
 __pycache__/
 .DS_Store
+node_modules/
+ext-shots/
+not-meow-chrome.zip

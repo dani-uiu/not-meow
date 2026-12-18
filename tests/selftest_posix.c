@@ -43,6 +43,7 @@ void plat_show_main(void) {}
 void plat_quit(void) {}
 void plat_sleep(int ms) { usleep((useconds_t)ms * 1000); }
 const char *plat_self_id(void) { return "notmeow"; }
+void plat_bridge_register(void) {}
 
 int main(int argc, char **argv) {
     int f = app_selftest(argc > 1 ? argv[1] : "http://127.0.0.1:8765");

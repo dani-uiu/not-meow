@@ -35,6 +35,7 @@ void plat_show_main(void) {}
 void plat_quit(void) {}
 void plat_sleep(int ms) { (void)ms; }
 const char *plat_self_id(void) { return "notmeow.exe"; }
+void plat_bridge_register(void) {}
 
 void app_debug_screen(int s, int task);
 void app_debug_witness(const char *name);

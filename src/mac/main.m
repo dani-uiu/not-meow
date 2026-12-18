@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "../plat.h"
+#include "../bridge.h"
 
 static bool running = true;
 
@@ -73,6 +74,33 @@ char *plat_clipboard(void) {
 const char *plat_self_id(void) {
     NSString *b = NSBundle.mainBundle.bundleIdentifier;
     return b ? b.UTF8String : "dev.daniui.notmeow";
+}
+
+// The browsers look for the extension's helper in their own NativeMessagingHosts
+// folders. Only browsers that are installed (their folder exists) get the file.
+void plat_bridge_register(void) {
+    NSString *exe = NSBundle.mainBundle.executablePath;
+    if (!exe || [exe containsString:@"/AppTranslocation/"]) return;   // run from a quarantined copy: the path will change
+    char js[4096];
+    NSString *home = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support"];
+    NSArray *chromes = @[ @"Google/Chrome", @"Google/Chrome Beta", @"Google/Chrome Canary", @"Chromium",
+                          @"BraveSoftware/Brave-Browser", @"Microsoft Edge", @"Vivaldi", @"Arc/User Data" ];
+    for (int ff = 0; ff < 2; ff++) {
+        int n = bridge_manifest(exe.fileSystemRepresentation, ff, js, sizeof js);
+        if (n <= 0 || n >= (int)sizeof js) continue;
+        NSArray *list = ff ? @[ @"Mozilla" ] : chromes;
+        for (NSString *b in list) {
+            NSString *dir = [home stringByAppendingPathComponent:b];
+            BOOL isdir = NO;
+            if (![NSFileManager.defaultManager fileExistsAtPath:dir isDirectory:&isdir] || !isdir) continue;
+            NSString *hosts = [dir stringByAppendingPathComponent:@"NativeMessagingHosts"];
+            [NSFileManager.defaultManager createDirectoryAtPath:hosts withIntermediateDirectories:YES attributes:nil error:nil];
+            NSString *f = [hosts stringByAppendingPathComponent:@BRIDGE_NAME ".json"];
+            size_t len = 0; char *have = plat_read_file(f.fileSystemRepresentation, &len);
+            if (!have || len != (size_t)n || memcmp(have, js, len)) plat_write_file(f.fileSystemRepresentation, js, (size_t)n);
+            free(have);
+        }
+    }
 }
 
 // macOS 13 and later keep a list of login items; older ones read a launch agent.
@@ -631,6 +659,9 @@ static bool animate_cats(void) {
 @end
 
 int main(int argc, const char **argv) {
+    for (int i = 1; i < argc; i++) if (bridge_is_host_arg(argv[i])) {   // started by a browser for the extension
+        @autoreleasepool { return bridge_host_stdio(plat_data_dir(), plat_now, plat_read_file, plat_write_file); }
+    }
     for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--selftest")) {   // for the automatic build: talk to a pretend Canvas
         @autoreleasepool { return app_selftest(argv[i + 1]); }
     }

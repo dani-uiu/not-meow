@@ -7,6 +7,7 @@
 #include "../src/ical.h"
 #include "../src/checks.h"
 #include "../src/sprites.h"
+#include "../src/bridge.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -295,9 +296,81 @@ static void test_konami(void) {
     int restart[] = { U, U, D, D, L, U, U, D, D, L, R, L, R, B, A }; CHECK(konami_run(restart, 15) == KONAMI_DONE);
 }
 
+// ---- the bridge to the browser extension ----
+static struct { const char *state; i64 now; int rounds_left_open; unsigned char sent[8192]; int sent_n, writes, seen_writes; } fk;
+static int fk_wait(void *c, int ms) { (void)c; (void)ms; fk.now += 1; return fk.rounds_left_open-- > 0 ? 0 : -1; }
+static int fk_read(void *c, void *b, int n) { (void)c; (void)b; (void)n; return 0; }
+static bool fk_write(void *c, const void *b, int n) { (void)c; if (fk.sent_n + n <= (int)sizeof fk.sent) { memcpy(fk.sent + fk.sent_n, b, (size_t)n); fk.sent_n += n; } fk.writes++; return true; }
+static i64 fk_clock(void) { return fk.now; }
+static char *fk_read_file(const char *path, size_t *len) {
+    if (!strstr(path, BRIDGE_STATE_FILE) || !fk.state) return 0;
+    char *b = malloc(strlen(fk.state) + 1); strcpy(b, fk.state); if (len) *len = strlen(b); return b;
+}
+static bool fk_write_file(const char *path, const char *d, size_t n) { (void)d; (void)n; if (strstr(path, BRIDGE_SEEN_FILE)) fk.seen_writes++; return true; }
+
+static void test_bridge(void) {
+    Model m; model_defaults(&m);
+    i64 now = at(2027, 1, 13, 10, 0);
+    char js[4096];
+    CHECK(!should_block_sites(&m, now));
+    Task *t = task_add(&m);
+    t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = now; t->due = at(2027, 1, 15, 23, 59);
+    str_copy(t->title, "Ensayo \"final\"", sizeof t->title);
+    CHECK(should_block_sites(&m, now));                      // websites do not need a forbidden app
+    CHECK(!should_block(&m, now));
+    int n = bridge_state(&m, now, 2, js, sizeof js);
+    CHECK(n > 0 && n < (int)sizeof js);
+    JNode *j = json_parse(js);
+    CHECK(j && strstr(js, "\"bloquea\":true") && json_int(j, "pendientes", 0) == 1 && json_int(j, "at", 0) == now);
+    CHECK(strstr(js, "\"idioma\":\"es\"") && strstr(js, "\"tareas\":[\"Ensayo \\\"final\\\"\"]") && strstr(js, "\"gato\":\"misifus\""));
+    json_free(j);
+    m.s.pause_until = now + 600;
+    bridge_state(&m, now, 1, js, sizeof js);
+    CHECK(strstr(js, "\"bloquea\":false") && strstr(js, "\"idioma\":\"en\""));
+    m.s.pause_until = 0;
+    char small[16]; CHECK(bridge_state(&m, now, 2, small, sizeof small) > 15 && strlen(small) == 15);   // cut, never overrun
+
+    char man[1024];
+    bridge_manifest("C:\\Program Files\\Not Meow\\NotMeow.exe", false, man, sizeof man);
+    j = json_parse(man); CHECK(j);
+    CHECK(strstr(man, "\"path\": \"C:\\\\Program Files\\\\Not Meow\\\\NotMeow.exe\"") && strstr(man, "chrome-extension://" BRIDGE_CHROME_ID "/"));
+    json_free(j);
+    bridge_manifest("/Applications/Not Meow.app/Contents/MacOS/NotMeow", true, man, sizeof man);
+    CHECK(strstr(man, "\"allowed_extensions\": [\"" BRIDGE_FIREFOX_ID "\"]"));
+
+    CHECK(bridge_is_host_arg("chrome-extension://" BRIDGE_CHROME_ID "/"));
+    CHECK(bridge_is_host_arg("/Users/d/Library/Application Support/Mozilla/NativeMessagingHosts/dev.daniui.notmeow.json"));
+    CHECK(bridge_is_host_arg(BRIDGE_FIREFOX_ID));
+    CHECK(!bridge_is_host_arg("--login") && !bridge_is_host_arg("--parent-window=0") && !bridge_is_host_arg("notes.json"));
+
+    unsigned char fr[64]; CHECK(bridge_frame("{\"a\":1}", fr, sizeof fr) == 11 && fr[0] == 7 && fr[1] == 0 && fr[4] == '{');
+    CHECK(bridge_frame("{\"a\":1}", fr, 8) == 0);
+
+    char msg[4096];
+    bridge_host_message(0, now, msg, sizeof msg);   CHECK(!strcmp(msg, "{\"v\":1,\"app\":false,\"bloquea\":false}"));
+    bridge_state(&m, now, 2, js, sizeof js);
+    bridge_host_message(js, now + 5, msg, sizeof msg);
+    CHECK(!strncmp(msg, "{\"app\":true,\"v\":1,", 18) && strstr(msg, "\"bloquea\":true"));
+    j = json_parse(msg); CHECK(j && json_get(j, "app") && json_get(j, "app")->type == J_TRUE); json_free(j);
+    bridge_host_message(js, now + BRIDGE_STALE + 1, msg, sizeof msg);
+    CHECK(strstr(msg, "\"app\":false") && strstr(msg, "\"bloquea\":false"));   // the app closed: never cover
+    bridge_host_message("garbage", now, msg, sizeof msg);   CHECK(strstr(msg, "\"app\":false"));
+
+    // the host: sends the state once, again only when it changes, and leaves when the browser does
+    BridgeIO io = { 0, fk_wait, fk_read, fk_write, fk_clock, fk_read_file, fk_write_file };
+    memset(&fk, 0, sizeof fk); fk.now = now; fk.state = js; fk.rounds_left_open = 5;
+    CHECK(bridge_host("/tmp/nm", &io, 0) == 0);
+    CHECK(fk.writes == 1 && fk.seen_writes == 1);
+    int len = fk.sent[0] | fk.sent[1] << 8;
+    CHECK(len + 4 == fk.sent_n && fk.sent[4] == '{');
+    memset(&fk, 0, sizeof fk); fk.now = now; fk.state = js; fk.rounds_left_open = 40;
+    bridge_host("/tmp/nm", &io, 0);
+    CHECK(fk.writes == 2 && fk.seen_writes == 2);          // went stale after 30 s: one more message
+}
+
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
-    test_totp(); test_rules(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami();
+    test_totp(); test_rules(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

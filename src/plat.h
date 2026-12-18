@@ -26,7 +26,9 @@ int plat_ui_lang(void);                    // 1 English, 2 Spanish
 void plat_show_main(void);
 void plat_quit(void);
 void plat_sleep(int ms);
-const char *plat_self_id(void);            // our own app id, so nobody blocks Not Meow itself
+const char *plat_self_id(void);
+// Tells the browsers where the extension's helper is (this same program). Quiet if it cannot.
+void plat_bridge_register(void);            // our own app id, so nobody blocks Not Meow itself
 
 // ---- provided by app.c -------------------------------------------------------
 #define APP_W 300

@@ -1,0 +1,119 @@
+// Browser checks for the extension, run by the automatic build with Chrome for Testing.
+//   node e2e.mjs --ext DIR --data DIR --out DIR [--host EXE] [--app]
+// --host: write the helper's manifest into the browser's folder and drive the state
+//         with "EXE --state ..." (Linux). Without it, the helper is already registered.
+// --app:  the real app is running and writes the state itself (Windows); only the
+//         covered page and the popup are checked.
+import puppeteer from 'puppeteer';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
+
+const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+const ext = path.resolve(arg('--ext', 'extension'));
+const data = path.resolve(arg('--data', 'ci-ext'));
+const out = path.resolve(arg('--out', 'ext-shots'));
+const host = arg('--host');
+const appMode = process.argv.includes('--app');
+const ID = 'ghabgagknoabkbamhibhdfkknmafjifn';
+fs.mkdirSync(data, { recursive: true });
+fs.mkdirSync(out, { recursive: true });
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-chrome-'));
+
+let fails = 0;
+const ok = (c, what) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${what}`); if (!c) fails++; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const state = kind => { if (host) execFileSync(path.resolve(host), ['--state', kind, data]); };
+
+if (host) {
+  const dir = path.join(profile, 'NativeMessagingHosts');
+  fs.mkdirSync(dir, { recursive: true });
+  execFileSync(path.resolve(host), ['--manifest', path.resolve(host), dir]);
+  console.log(fs.readFileSync(path.join(dir, 'dev.daniui.notmeow.json'), 'utf8'));
+}
+state('blocking');
+
+// a page standing in for a forbidden website
+const server = http.createServer((q, r) => {
+  r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  r.end(`<!doctype html><title>VideoTube</title><body style="margin:0;font:16px system-ui;background:#f4f4f4">
+    <header style="background:#c00;color:#fff;padding:14px 24px;font-weight:bold;font-size:22px">VideoTube</header>
+    <main style="display:grid;grid-template-columns:repeat(3,1fr);gap:18px;padding:24px">
+    ${Array.from({ length: 9 }, (_, i) => `<div><div style="aspect-ratio:16/9;background:hsl(${i * 40},45%,62%)"></div><p>Video ${i + 1}: diez gatos que no te dejan trabajar</p></div>`).join('')}
+    </main></body>`);
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const url = `http://127.0.0.1:${server.address().port}/`;
+
+const browser = await puppeteer.launch({
+  headless: true,
+  pipe: true,
+  userDataDir: profile,
+  env: { ...process.env, NOTMEOW_DIR: data },
+  ignoreDefaultArgs: ['--disable-extensions'],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox', '--lang=es-MX'],
+});
+const shot = async (page, name, opts = {}) => {
+  const f = path.join(out, `${name}.png`);
+  await page.screenshot({ path: f, ...opts });
+  console.log(`BEGIN ${name}`); console.log(fs.readFileSync(f).toString('base64')); console.log(`END ${name}`);
+};
+try {
+  const target = await browser.waitForTarget(t => t.type() === 'service_worker' && t.url().startsWith(`chrome-extension://${ID}/`), { timeout: 20000 });
+  ok(true, 'the extension loaded with its fixed id');
+  const sw = await target.worker();
+  await sw.evaluate(() => chrome.storage.local.set({ sitios: ['127.0.0.1'] }));
+  let estado = null;
+  for (let i = 0; i < 40; i++) {
+    estado = (await sw.evaluate(() => chrome.storage.local.get('estado'))).estado;
+    if (estado && estado.conectado && estado.app) break;
+    await sleep(500);
+  }
+  console.log('estado:', JSON.stringify(estado));
+  ok(estado && estado.conectado, 'the extension reached the helper');
+  ok(estado && estado.app && estado.bloquea, 'the helper says the app wants websites covered');
+
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1000, height: 680 });
+  await page.goto(url);
+  const covered = () => page.evaluate(() => document.documentElement.getAttribute('data-not-meow') === 'tapado');
+  const until = async (want, ms) => { for (let t = 0; t < ms; t += 250) { if ((await covered()) === want) return true; await sleep(250); } return false; };
+  ok(await until(true, 10000), 'the cat covers the forbidden page');
+  await sleep(1800);                                   // let the cat arrive and lie down
+  await shot(page, 'ext-tapado');
+  await page.keyboard.press('PageDown');
+  ok(await page.evaluate(() => window.scrollY) === 0, 'the covered page does not scroll');
+
+  const other = await browser.newPage();
+  await other.goto(`http://localhost:${server.address().port}/`);
+  await sleep(1500);
+  ok(!(await other.evaluate(() => document.documentElement.hasAttribute('data-not-meow'))), 'a website not on the list stays free');
+  await other.close();
+
+  const popup = await browser.newPage();
+  await popup.setViewport({ width: 330, height: 560 });
+  await popup.goto(`chrome-extension://${ID}/ventana.html`);
+  await sleep(800);
+  await shot(popup, 'ext-ventana-tapando', { fullPage: true });
+
+  if (!appMode) {
+    state('free');
+    ok(await until(false, 10000), 'the cat leaves when the tasks are done');
+    await shot(page, 'ext-libre');
+    await sleep(500);
+    await shot(popup, 'ext-ventana-libre', { fullPage: true });
+    state('blocking');
+    ok(await until(true, 10000), 'the cat comes back to an open page');
+    state('old');
+    ok(await until(false, 10000), 'with the app closed the cat never covers');
+  }
+} catch (e) {
+  console.log('FAIL', e && e.stack || e); fails++;
+} finally {
+  await browser.close();
+  server.close();
+}
+console.log(fails ? `${fails} failed` : 'all ok');
+process.exit(fails ? 1 : 0);

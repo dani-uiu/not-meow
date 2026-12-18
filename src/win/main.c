@@ -15,6 +15,7 @@
 #include <string.h>
 #include <time.h>
 #include "../plat.h"
+#include "../bridge.h"
 
 #define WM_TRAY (WM_APP + 1)
 #define WM_SHOW_MAIN (WM_APP + 2)
@@ -795,6 +796,61 @@ static void save_bmp(const wchar_t *path, const Canvas *c) {
     fclose(f);
 }
 
+// ---- the browser extension's helper -------------------------------------------------------------
+// The browser starts this same program with its origin as the argument and talks
+// over stdin and stdout. We only pass navegador.json on; reading is just to
+// notice when the browser goes away.
+static HANDLE br_in, br_out;
+static DWORD WINAPI br_reader(LPVOID p) {
+    (void)p;
+    unsigned char b[512]; DWORD n;
+    while (ReadFile(br_in, b, sizeof b, &n, 0) && n) {}
+    ExitProcess(0);
+    return 0;
+}
+static int br_wait(void *c, int ms) { (void)c; Sleep((DWORD)ms); return 0; }
+static int br_read(void *c, void *b, int n) { (void)c; (void)b; (void)n; return 0; }
+static bool br_write(void *c, const void *b, int n) { (void)c; DWORD w = 0; return WriteFile(br_out, b, (DWORD)n, &w, 0) && (int)w == n; }
+static int run_host(void) {
+    br_in = GetStdHandle(STD_INPUT_HANDLE); br_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!br_in || br_in == INVALID_HANDLE_VALUE || !br_out || br_out == INVALID_HANDLE_VALUE) return 1;
+    HANDLE th = CreateThread(0, 0, br_reader, 0, 0, 0);
+    if (th) CloseHandle(th);
+    BridgeIO io = { 0, br_wait, br_read, br_write, plat_now, plat_read_file, plat_write_file };
+    return bridge_host(plat_data_dir(), &io, 0);
+}
+
+// Chrome, Edge, Brave and Firefox look for us in the registry, under the current user only.
+static void reg_default(const wchar_t *key, const wchar_t *value) {
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, key, 0, 0, 0, KEY_SET_VALUE | KEY_QUERY_VALUE, 0, &k, 0) != ERROR_SUCCESS) return;
+    wchar_t have[MAX_PATH * 2]; DWORD sz = sizeof have, type = 0;
+    if (RegQueryValueExW(k, 0, 0, &type, (BYTE *)have, &sz) != ERROR_SUCCESS || type != REG_SZ || wcscmp(have, value))
+        RegSetValueExW(k, 0, 0, REG_SZ, (const BYTE *)value, (DWORD)((wcslen(value) + 1) * sizeof(wchar_t)));
+    RegCloseKey(k);
+}
+void plat_bridge_register(void) {
+    wchar_t exe[MAX_PATH]; char exe8[MAX_PATH * 3], js[4096], path[800], fpath[800];
+    if (!GetModuleFileNameW(0, exe, MAX_PATH)) return;
+    narrow(exe, exe8, sizeof exe8);
+    snprintf(path, sizeof path, "%s/" BRIDGE_NAME ".json", plat_data_dir());
+    snprintf(fpath, sizeof fpath, "%s/" BRIDGE_NAME ".firefox.json", plat_data_dir());
+    int n = bridge_manifest(exe8, false, js, sizeof js);
+    if (n <= 0 || n >= (int)sizeof js || !plat_write_file(path, js, (size_t)n)) return;
+    n = bridge_manifest(exe8, true, js, sizeof js);
+    bool ff = n > 0 && n < (int)sizeof js && plat_write_file(fpath, js, (size_t)n);
+    wchar_t *w = wpath(path), *wf = wpath(fpath);
+    static const wchar_t *keys[] = {
+        L"Software\\Google\\Chrome\\NativeMessagingHosts\\" L"" BRIDGE_NAME,
+        L"Software\\Microsoft\\Edge\\NativeMessagingHosts\\" L"" BRIDGE_NAME,
+        L"Software\\Chromium\\NativeMessagingHosts\\" L"" BRIDGE_NAME,
+        L"Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts\\" L"" BRIDGE_NAME,
+    };
+    for (int i = 0; i < 4; i++) reg_default(keys[i], w);
+    if (ff) reg_default(L"Software\\Mozilla\\NativeMessagingHosts\\" L"" BRIDGE_NAME, wf);
+    free(w); free(wf);
+}
+
 // ---- start ----------------------------------------------------------------------------------------
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show_cmd) {
     (void)prev; (void)show_cmd;
@@ -804,6 +860,10 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show_cmd) {
     int argc = 0; wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     (void)cmd;
     bool hidden = false;
+    for (int i = 1; i < argc; i++) {                 // started by a browser for the extension
+        char a8[1024]; narrow(argv[i], a8, sizeof a8);
+        if (bridge_is_host_arg(a8)) return run_host();
+    }
     for (int i = 1; i < argc; i++) {
         if (!wcscmp(argv[i], L"--login")) hidden = true;
         if (!wcscmp(argv[i], L"--selftest") && i + 1 < argc) {       // for the automatic build: talk to a pretend Canvas

@@ -30,6 +30,18 @@ Windows and Mac builds are on the Releases page. The app is light and runs from 
 
 On a Mac the app is not signed by Apple, so the first time you open it, right-click it and choose Open.
 
+## Browser extension
+
+The cat can also lie down on websites in Chrome, Edge and Brave (Firefox comes later). The extension asks the Not Meow app on your computer whether the cat is lying down, so the app has to be open, and when it is closed the extension never covers anything.
+
+1. Download `not-meow-chrome.zip` from the release and unzip it somewhere it can stay.
+2. Open `chrome://extensions`, turn on **Developer mode** and press **Load unpacked**.
+3. Pick the `not-meow-chrome` folder.
+4. Open Not Meow once, so it tells the browser where it is.
+5. Press the extension's icon and add the websites the cat should cover.
+
+While the cat is lying down you can add websites but not remove them. Settings in the app shows when the extension is connected.
+
 ## Canvas and calendar
 
 - **Canvas**: in Canvas, open Account > Settings > New access token, and paste the token and your school's Canvas address in Not Meow's settings. Not Meow only reads your assignments and whether you submitted them.

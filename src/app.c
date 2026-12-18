@@ -9,6 +9,7 @@
 #include "checks.h"
 #include "json.h"
 #include "totp.h"
+#include "bridge.h"
 #include "vendor/qrcodegen.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,7 @@ static void changed(void) { if (!dirty) dirty_at = plat_ticks(); dirty = true; }
 
 static bool es(void) { int l = M.s.lang ? M.s.lang : plat_ui_lang(); return l == 2; }
 static const char *T(const char *spanish, const char *english) { return es() ? spanish : english; }
+static bool extension_seen(i64 now);
 
 // ---- saving -------------------------------------------------------------------
 static char save_path[700];
@@ -737,6 +739,14 @@ static void settings_screen(i64 now) {
     }
     if (button(12, y, 110, 18, T("Agregar apps", "Add apps"), B_PLAIN)) go(S_APPS);
     y += 28;
+    // websites
+    hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+    label(12, y, T("Páginas que tapa el gato", "Websites the cat covers"), MUTED); y += 14;
+    bool ext = extension_seen(now);
+    y += wrap(12, y, APP_W - 24, ext ? T("La extensión de tu navegador está conectada. Las páginas se eligen en ella.", "Your browser extension is connected. Pick the websites in it.")
+                                     : T("Instala la extensión de Not Meow en Chrome, Edge o Brave y elige ahí qué páginas tapa.", "Install the Not Meow extension in Chrome, Edge or Brave and pick there which websites it covers."), ext ? GOOD : INK, 3) + 4;
+    if (button(12, y, 110, 18, T("Cómo instalarla", "How to install it"), B_PLAIN)) plat_open_url("https://github.com/dani-uiu/not-meow#browser-extension");
+    y += 28;
     // canvas
     hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
     label(12, y, "Canvas", MUTED); y += 12;
@@ -785,7 +795,7 @@ static void settings_screen(i64 now) {
     y += 18;
     snprintf(b, sizeof b, T("Tu mejor racha: %d días.", "Your best streak: %d days."), M.s.best_streak);
     label(12, y, b, MUTED); y += 14;
-    label(12, y, T("Not Meow 0.1.1 · libre y gratis", "Not Meow 0.1.1 · free and open source"), MUTED); y += 20;
+    label(12, y, T("Not Meow 0.2.0 · libre y gratis", "Not Meow 0.2.0 · free and open source"), MUTED); y += 20;
     content_h = y;
     int s = ui.scroll; ui.scroll = 0; paper(ui.c, 0, 38); title_bar(T("Ajustes", "Settings")); ui.scroll = s;
 }
@@ -967,6 +977,26 @@ static void demo(void) {
     const char *who = getenv("NOTMEOW_CAT");
     if (who) M.s.who = atoi(who) % 3;
 }
+// ---- the browser extension -----------------------------------------------------------
+// What the cat is doing goes to navegador.json, for the extension's helper to pass on.
+static char bridge_last[4096]; static uint32_t bridge_at;
+static void bridge_tick(uint32_t ms, i64 now) {
+    if (ms - bridge_at < 1000 && bridge_at) return;
+    char js[4096];
+    int n = bridge_state(&M, now, es() ? 2 : 1, js, sizeof js);
+    if (n <= 0 || n >= (int)sizeof js) return;
+    const char *body = strchr(js, ',');                    // everything after the time
+    if (body && !strcmp(body, bridge_last) && ms - bridge_at < 10000) return;
+    char p[760]; snprintf(p, sizeof p, "%s/" BRIDGE_STATE_FILE, plat_data_dir());
+    if (plat_write_file(p, js, (size_t)n)) { snprintf(bridge_last, sizeof bridge_last, "%s", body ? body : ""); bridge_at = ms; }
+}
+// Has the extension talked to us lately? Its helper leaves extension.txt every 30 seconds.
+static bool extension_seen(i64 now) {
+    char p[760]; snprintf(p, sizeof p, "%s/" BRIDGE_SEEN_FILE, plat_data_dir());
+    bool d; i64 mt, sz;
+    return plat_stat(p, &d, &mt, &sz) && now - mt < 90;
+}
+
 void app_init(void) {
     snprintf(save_path, sizeof save_path, "%s/notmeow.txt", plat_data_dir());
     char *txt = plat_read_file(save_path, 0);
@@ -977,6 +1007,7 @@ void app_init(void) {
     if (!txt) { plat_autostart(M.s.autostart); changed(); }
     if (canvas_ready()) { enqueue(JOB_SELF, 0); }
     last_planner = plat_ticks();
+    plat_bridge_register();
     go(S_HOME);
 }
 void app_tick(void) {
@@ -1010,6 +1041,7 @@ void app_tick(void) {
     int after = 0; for (int i = 0; i < M.n; i++) after += M.t[i].state == ST_PENDING;
     if (after != before) changed();
     if (dirty && ms - dirty_at > 800) app_save_now();
+    bridge_tick(ms, now);
 }
 
 // ---- self tests: run by the CI against a pretend Canvas, through the real network code ----------
