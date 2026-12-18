@@ -40,6 +40,7 @@ void plat_bridge_register(void) {}
 void app_debug_screen(int s, int task);
 void app_debug_witness(const char *name);
 Model *app_debug_model(void);
+void app_debug_welcome(int step);
 
 static void save(const Canvas *c, const char *name, int S) {
     char p[300]; snprintf(p, sizeof p, "build/shots/%s.ppm", name);
@@ -115,6 +116,11 @@ int main(void) {
         snprintf(n, sizeof n, "16-konami-%s", sfx); save(&c, n, 2);
         app_debug_screen(3, 0); app_frame(&c, &in); app_frame(&c, &in);
         snprintf(n, sizeof n, "17-ajustes-con-luna-%s", sfx); save(&c, n, 2);
+        // the first-run guide
+        for (int w = 0; w < 5; w++) {
+            app_debug_welcome(w); app_frame(&c, &in); app_frame(&c, &in);
+            snprintf(n, sizeof n, "18-guia-%d-%s", w + 1, sfx); save(&c, n, 2);
+        }
     }
     int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY };
     for (int wi = 0; wi < 5; wi++) {

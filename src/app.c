@@ -236,7 +236,7 @@ bool app_blocks(const char *id) {
 }
 
 static int screen;
-enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA };
+enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA, S_WELCOME };
 static void go(int s);
 static int open_task;
 void app_poked(void) { if (screen != S_TASK && screen != S_NEW && screen != S_EXIT) go(S_HOME); plat_show_main(); }
@@ -285,6 +285,7 @@ static AppRef running[64]; static int nrunning;
 static char code_in[16]; static int confirm_delete; static uint32_t exit_since; static bool exit_then_quit;
 static bool luna_pending;
 static int konami_step;
+static int wel, apps_back = S_SETTINGS;       // the first-run guide: which step; where "Done" on the apps screen goes
 
 // Up up down down left right left right B A, anywhere outside a text field.
 static void konami(const Input *in) {
@@ -313,6 +314,7 @@ static void go(int s) {
     if (s == S_CAL && M.s.ical_url[0] && (ncal < 0 || plat_ticks() - cal_at > 600000)) { ncal = -1; ical_msg[0] = 0; enqueue(JOB_ICAL, 0); }
     if (s == S_EXIT) exit_since = plat_ticks();
     if (s == S_TASK) code_in[0] = 0;
+    if (s == S_SETTINGS) apps_back = S_SETTINGS;
 }
 
 static const SprSet *icon_for(const Task *t) {
@@ -795,7 +797,9 @@ static void settings_screen(i64 now) {
     y += 18;
     snprintf(b, sizeof b, T("Tu mejor racha: %d días.", "Your best streak: %d days."), M.s.best_streak);
     label(12, y, b, MUTED); y += 14;
-    label(12, y, T("Not Meow 0.2.0 · libre y gratis", "Not Meow 0.2.0 · free and open source"), MUTED); y += 20;
+    label(12, y, T("Not Meow 0.2.0 · libre y gratis", "Not Meow 0.2.0 · free and open source"), MUTED); y += 16;
+    if (link_text(12, y, T("Ver otra vez la guía de inicio", "See the first steps again"))) { wel = 0; go(S_WELCOME); return; }
+    y += 20;
     content_h = y;
     int s = ui.scroll; ui.scroll = 0; paper(ui.c, 0, 38); title_bar(T("Ajustes", "Settings")); ui.scroll = s;
 }
@@ -821,7 +825,7 @@ static void apps_screen(void) {
     int s = ui.scroll; ui.scroll = 0;
     footer();
     if (button(12, APP_H - 27, 140, 20, T("Buscar el programa...", "Find the program..."), B_PLAIN)) plat_choose_path(P_APP, false);
-    if (button(APP_W - 80, APP_H - 27, 68, 20, T("Listo", "Done"), B_MAIN)) go(S_SETTINGS);
+    if (button(APP_W - 80, APP_H - 27, 68, 20, T("Listo", "Done"), B_MAIN)) go(apps_back);
     ui.scroll = s;
 }
 
@@ -910,6 +914,99 @@ static void luna_screen(void) {
     if (button(160, APP_H - 60, 100, 20, T("Luego", "Later"), B_PLAIN)) { M.s.luna_seen = true; changed(); go(S_HOME); }
 }
 
+
+// ---- first run: a short guide ----------------------------------------------------------------
+static int numbered(int y, int n, const char *s) {
+    char k[8]; snprintf(k, sizeof k, "%d.", n);
+    label(14, y, k, ACCENT);
+    return wrap(28, y, APP_W - 40, s, INK, 4) + 4;
+}
+static void welcome_screen(i64 now) {
+    enum { STEPS = 5 };
+    char b[300];
+    title_bar(T("Primeros pasos", "First steps"));
+    snprintf(b, sizeof b, T("%d de %d", "%d of %d"), wel + 1, STEPS);
+    label(APP_W - 12 - text_w(b), 12, b, MUTED);
+    int y = 42;
+    if (wel == 0) {
+        text(ui.c, T("Hola. Me echo sobre lo que te distrae.", "Hi. I lie down on what distracts you."), 12, y, INK); y += 16;
+        y += wrap(12, y, APP_W - 24, T("Mientras tengas pendientes, me acuesto encima de las apps y páginas que elijas. Cuando terminas, me voy solo. ¿Quién quieres que sea?",
+                                       "While you have things to do, I lie on the apps and websites you pick. When you finish, I leave on my own. Who do you want me to be?"), MUTED, 5) + 8;
+        static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_LUNA };
+        static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly" };
+        int cats = M.s.luna ? 6 : 5;
+        for (int i = 0; i < cats; i++) {
+            int who = order[i], x = 12 + i * 46;
+            const SprSet *sp = spr_sit(who, who == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
+            if (who == M.s.who) { rect(ui.c, x, y, 44, 44, CREAM); frame(ui.c, x, y, 44, 44, ACCENT); }
+            spr_draw(ui.c, sp, 0, x + (44 - sp->w) / 2, y + 42 - sp->h, false);
+            if (hit(x, y, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
+            label(x + (44 - text_w(names[who])) / 2, y + 48, names[who], who == M.s.who ? INK : MUTED);
+        }
+    } else if (wel == 1) {
+        text(ui.c, T("¿Sobre qué apps me echo?", "Which apps do I lie on?"), 12, y, INK); y += 16;
+        y += wrap(12, y, APP_W - 24, T("Abre las apps que te distraen (juegos, redes, video) y elígelas de la lista. Puedes cambiarlas después en Ajustes, menos mientras estoy echado.",
+                                       "Open the apps that distract you (games, social, video) and pick them from the list. You can change them later in Settings, except while I am lying down."), MUTED, 5) + 8;
+        if (!M.s.apps) { label(14, y, T("Todavía ninguna.", "None yet."), INK); y += 14; }
+        for (int i = 0; i < M.s.apps && i < 6; i++) { label(16, y, M.s.app[i].name[0] ? M.s.app[i].name : M.s.app[i].id, INK); y += 14; }
+        if (M.s.apps > 6) { snprintf(b, sizeof b, T("y %d más", "and %d more"), M.s.apps - 6); label(16, y, b, MUTED); y += 14; }
+        y += 6;
+        if (button(12, y, 110, 18, T("Elegir apps", "Pick apps"), B_PLAIN)) { go(S_APPS); apps_back = S_WELCOME; }
+    } else if (wel == 2) {
+        text(ui.c, T("Canvas de tu escuela (opcional)", "Your school's Canvas (optional)"), 12, y, INK); y += 16;
+        y += wrap(12, y, APP_W - 24, T("Así traigo tus tareas solas y me voy en cuanto las entregas.", "So I bring your assignments in and leave as soon as you hand them in."), MUTED, 3) + 6;
+        field(50, 12, y, APP_W - 24, M.s.canvas_url, sizeof M.s.canvas_url, T("Dirección, por ejemplo experiencia21.tec.mx", "Address, like canvas.school.edu"), false); y += 22;
+        if (M.s.canvas_url[0]) {
+            if (link_text(14, y, T("Abrir mi Canvas en Configuración", "Open my Canvas settings"))) {
+                char h[URL_MAX], u[URL_MAX + 40];
+                str_copy(h, M.s.canvas_url, sizeof h);
+                for (size_t L = strlen(h); L && h[L - 1] == '/'; L--) h[L - 1] = 0;
+                snprintf(u, sizeof u, "%s%s/profile/settings", strncmp(h, "http", 4) ? "https://" : "", h);
+                plat_open_url(u);
+            }
+            y += 16;
+        }
+        y += numbered(y, 1, T("En Canvas: Cuenta, Configuración.", "In Canvas: Account, Settings."));
+        y += numbered(y, 2, T("Baja a Integraciones aprobadas y toca Nuevo token de acceso.", "Scroll to Approved integrations and press New access token."));
+        y += numbered(y, 3, T("Ponle de nombre Not Meow, genera el token y pégalo aquí.", "Name it Not Meow, generate the token and paste it here."));
+        field(51, 12, y, APP_W - 24, M.s.canvas_token, sizeof M.s.canvas_token, T("Token de acceso", "Access token"), true); y += 22;
+        if (button(12, y, 70, 16, T("Probar", "Test"), B_PLAIN)) {
+            changed();
+            if (!canvas_ready()) str_copy(canvas_msg, T("Pon la dirección de tu Canvas y el token.", "Fill in your Canvas address and the token."), sizeof canvas_msg);
+            else { str_copy(canvas_msg, T("Probando...", "Testing..."), sizeof canvas_msg); enqueue(JOB_SELF, 0); }
+        }
+        if (toggle(92, y + 3, T("Traer mis tareas solas", "Bring my assignments in"), &M.s.canvas_import)) changed();
+        y += 20;
+        if (canvas_msg[0]) wrap(12, y, APP_W - 24, canvas_msg, canvas_ok ? GOOD : ACCENT, 2);
+    } else if (wel == 3) {
+        text(ui.c, T("Tu calendario (opcional)", "Your calendar (optional)"), 12, y, INK); y += 16;
+        y += wrap(12, y, APP_W - 24, T("Con el enlace secreto de Google Calendar puedes volver tareas tus clases y eventos.", "With Google Calendar's secret link you can turn classes and events into tasks."), MUTED, 3) + 6;
+        if (link_text(14, y, T("Abrir Configuración de Google Calendar", "Open Google Calendar settings"))) plat_open_url("https://calendar.google.com/calendar/r/settings");
+        y += 16;
+        y += numbered(y, 1, T("A la izquierda, en Configuración de mis calendarios, elige tu calendario.", "On the left, under Settings for my calendars, pick your calendar."));
+        y += numbered(y, 2, T("Baja a Integrar el calendario.", "Scroll to Integrate calendar."));
+        y += numbered(y, 3, T("Copia la Dirección secreta en formato iCal y pégala aquí. No la compartas.", "Copy the Secret address in iCal format and paste it here. Keep it to yourself."));
+        field(52, 12, y, APP_W - 24, M.s.ical_url, sizeof M.s.ical_url, T("Dirección secreta en formato iCal", "Secret address in iCal format"), true); y += 22;
+        if (button(12, y, 70, 16, T("Probar", "Test"), B_PLAIN)) { changed(); if (M.s.ical_url[0]) { ncal = -1; str_copy(ical_msg, T("Probando...", "Testing..."), sizeof ical_msg); enqueue(JOB_ICAL, 0); } }
+        y += 20;
+        if (ical_msg[0]) wrap(12, y, APP_W - 24, ical_msg, ncal >= 0 ? GOOD : ACCENT, 2);
+    } else {
+        text(ui.c, T("También en el navegador (opcional)", "In the browser too (optional)"), 12, y, INK); y += 16;
+        y += wrap(12, y, APP_W - 24, T("Con la extensión de Not Meow me echo sobre las páginas que elijas en Chrome, Edge o Brave. Solo funciona con esta app abierta.",
+                                       "With the Not Meow extension I lie on the websites you pick in Chrome, Edge or Brave. It only works while this app is open."), MUTED, 5) + 8;
+        if (button(12, y, 110, 18, T("Cómo instalarla", "How to install it"), B_PLAIN)) plat_open_url("https://github.com/dani-uiu/not-meow#browser-extension");
+        y += 26;
+        if (extension_seen(now)) label(14, y, T("La extensión ya está conectada.", "The extension is connected."), GOOD);
+    }
+    footer();
+    if (wel > 0 && button(12, APP_H - 27, 68, 20, T("Atrás", "Back"), B_PLAIN)) { wel--; ui.focus = ui.focus_next = 0; }
+    bool optional = wel >= 2 && wel <= 4;
+    if (wel < STEPS - 1) {
+        if (optional && button(APP_W - 160, APP_H - 27, 68, 20, T("Saltar", "Skip"), B_QUIET)) { wel++; ui.focus = ui.focus_next = 0; }
+        if (button(APP_W - 80, APP_H - 27, 68, 20, T("Siguiente", "Next"), B_MAIN)) { wel++; ui.focus = ui.focus_next = 0; changed(); }
+    } else if (button(APP_W - 80, APP_H - 27, 68, 20, T("Empezar", "Start"), B_MAIN)) { changed(); go(S_HOME); }
+}
+
 bool app_frame(Canvas *c, const Input *in) {
     i64 now = plat_now();
     ui_begin(c, in);
@@ -927,6 +1024,7 @@ bool app_frame(Canvas *c, const Input *in) {
     case S_CAL: cal_screen(now); break;
     case S_EXIT: exit_screen(); break;
     case S_LUNA: luna_screen(); break;
+    case S_WELCOME: welcome_screen(now); break;
     }
     (void)sc;
     if (msg[0] && (int32_t)(msg_until - plat_ticks()) > 0) {
@@ -944,6 +1042,7 @@ bool app_hand_cursor(void) { return ui.hand; }
 void app_debug_screen(int s, int task) { open_task = task; go(s); }
 void app_debug_witness(const char *name) { go(S_WITNESS); str_copy(wz.name, name, sizeof wz.name); str_copy(wz.secret, "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", sizeof wz.secret); wz.stage = 1; }
 Model *app_debug_model(void) { return &M; }
+void app_debug_welcome(int step) { go(S_WELCOME); wel = step; }
 
 void app_chosen(int purpose, const char *path) {
     if (!path || !path[0]) return;
@@ -1009,6 +1108,7 @@ void app_init(void) {
     last_planner = plat_ticks();
     plat_bridge_register();
     go(S_HOME);
+    if (!txt && !(d && d[0] == '1')) { wel = 0; go(S_WELCOME); }      // first time: the short guide
 }
 void app_tick(void) {
     i64 now = plat_now(); uint32_t ms = plat_ticks();

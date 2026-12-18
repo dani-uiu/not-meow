@@ -64,6 +64,7 @@ try {
   const target = await browser.waitForTarget(t => t.type() === 'service_worker' && t.url().startsWith(`chrome-extension://${ID}/`), { timeout: 20000 });
   ok(true, 'the extension loaded with its fixed id');
   const sw = await target.worker();
+  for (let i = 0; i < 40 && !(await sw.evaluate(() => !!(globalThis.chrome && chrome.storage && chrome.storage.local))); i++) await sleep(250);
   await sw.evaluate(() => chrome.storage.local.set({ sitios: ['127.0.0.1'] }));
   let estado = null;
   for (let i = 0; i < 40; i++) {
