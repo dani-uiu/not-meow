@@ -48,7 +48,7 @@ var NM = (() => {
       sitios: 'Sitios donde se echa el gato',
       ninguno: 'Todavía no hay sitios. Agrega uno o elige de los sugeridos.',
       agregar: 'Agregar',
-      ejemplo: 'por ejemplo youtube.com',
+      ejemplo: 'ej. youtube.com',
       noSitio: 'Eso no parece un sitio. Escribe algo como youtube.com.',
       quitar: 'Quitar',
       bloqueado: 'Mientras el gato tapa no puedes quitar sitios.',
