@@ -273,7 +273,7 @@ static char f_start[8], f_end[8];
 static struct { char name[48], secret[40], test[16]; int stage; bool tested; } wz;
 static AppRef running[64]; static int nrunning;
 static char code_in[16]; static int confirm_delete; static uint32_t exit_since; static bool exit_then_quit;
-static bool luna_pending, luna_by_code;
+static bool luna_pending;
 static int konami_step;
 
 // Up up down down left right left right B A, anywhere outside a text field.
@@ -287,7 +287,7 @@ static void konami(const Input *in) {
     if (konami_step == KONAMI_DONE) {
         konami_step = 0;
         if (!M.s.luna) { M.s.luna = true; M.s.luna_seen = true; changed(); }
-        luna_by_code = true; go(S_LUNA);
+        go(S_LUNA);
     }
 }
 
@@ -848,10 +848,9 @@ static void luna_screen(void) {
     for (int y = 0; y < s->h; y++) for (int x = 0; x < s->w; x++) { u32 v = big.px[y * s->w + x]; if (v >> 24) rect(ui.c, x0 + x * S, y0 + y * S, S, S, v); }
     canvas_free(&big);
     int y = y0 + s->h * S + 16;
-    const char *h = luna_by_code ? T("Código secreto.", "Secret code.") : T("Una semana entera.", "A whole week.");
+    const char *h = T("Código secreto.", "Secret code.");
     text(ui.c, h, (APP_W - text_w(h)) / 2, y, ACCENT); y += 16;
-    wrap(24, y, APP_W - 48, luna_by_code ? T("Encontraste a Luna. Quiere echarse en tus apps de ahora en adelante.", "You found Luna. Luna wants to lie on your apps from now on.")
-                                         : T("Siete días seguidos cumpliendo todo. Luna quiere echarse en tus apps de ahora en adelante.", "Seven days in a row doing everything. Luna wants to lie on your apps from now on."), INK, 4);
+    wrap(24, y, APP_W - 48, T("Encontraste a Luna. Quiere echarse en tus apps de ahora en adelante.", "You found Luna. Luna wants to lie on your apps from now on."), INK, 4);
     if (button(40, APP_H - 60, 100, 20, T("Usar a Luna", "Use Luna"), B_MAIN)) { M.s.who = WHO_LUNA; M.s.luna_seen = true; changed(); go(S_HOME); }
     if (button(160, APP_H - 60, 100, 20, T("Luego", "Later"), B_PLAIN)) { M.s.luna_seen = true; changed(); go(S_HOME); }
 }
@@ -937,7 +936,7 @@ void app_init(void) {
 }
 void app_tick(void) {
     i64 now = plat_now(); uint32_t ms = plat_ticks();
-    if (day_roll(&M, now)) { luna_pending = true; changed(); }
+    day_roll(&M, now);
     int before = 0; for (int i = 0; i < M.n; i++) before += M.t[i].state == ST_PENDING;
     tick_rules(&M, now);
     if (ms - last_local > 10000) {

@@ -155,10 +155,10 @@ int konami_feed(int step, int key) {
     return 0;
 }
 
-bool day_roll(Model *m, i64 now) {
+void day_roll(Model *m, i64 now) {
     int today = day_key(now);
-    if (!m->s.last_day) { m->s.last_day = today; return false; }
-    if (today <= m->s.last_day) return false;
+    if (!m->s.last_day) { m->s.last_day = today; return; }
+    if (today <= m->s.last_day) return;
     // close the day (or days) that ended
     for (int i = 0; i < m->n; i++) {
         Task *t = &m->t[i];
@@ -180,8 +180,6 @@ bool day_roll(Model *m, i64 now) {
         if (t->state != ST_PENDING && day_key(t->done_at) < day_key(now - 2 * 86400)
             && (!t->source[0] || t->due < now - 3 * 86400)) task_remove(m, t->id);
     }
-    if (m->s.streak >= 7 && !m->s.luna) { m->s.luna = true; return true; }
-    return false;
 }
 
 // ---- saving ----------------------------------------------------------------

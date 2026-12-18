@@ -99,11 +99,10 @@ static void test_streak(void) {
         i64 day = d0 + (i64)i * 86400;
         Task *t = task_add(&m); t->kind = KIND_TIME; t->minutes = 25; t->due = day;
         task_finish(&m, t, HOW_TIMER, day);
-        bool luna = day_roll(&m, day + 86400);
+        day_roll(&m, day + 86400);
         CHECK(m.s.streak == i + 1);
-        CHECK(luna == (i == 6));
     }
-    CHECK(m.s.luna && m.s.best_streak == 7);
+    CHECK(!m.s.luna && m.s.best_streak == 7);   // a streak no longer unlocks Luna: only the Konami code does
     // a forgotten focus block breaks it
     i64 day = d0 + 7 * 86400;
     Task *t = task_add(&m); t->kind = KIND_TIME; t->minutes = 25; t->due = day;

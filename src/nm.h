@@ -94,7 +94,7 @@ void task_give_up(Model *m, Task *t, i64 now);
 void emergency_exit(Model *m, i64 now);
 // Call often. Closes days that ended, moves the streak, unlocks Luna.
 // Returns true when Luna was just unlocked.
-bool day_roll(Model *m, i64 now);
+void day_roll(Model *m, i64 now);   // the streak; Luna comes only from the Konami code
 // The Konami code (up up down down left right left right B A) unlocks Luna.
 // Feed it one key at a time; it returns the new step, and KONAMI_DONE when the code is complete.
 enum { KONAMI_OTHER, KONAMI_UP, KONAMI_DOWN, KONAMI_LEFT, KONAMI_RIGHT, KONAMI_B, KONAMI_A };
