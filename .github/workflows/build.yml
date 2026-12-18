@@ -80,7 +80,7 @@ jobs:
             $p = "HKCU:\Software\$k\NativeMessagingHosts\dev.daniui.notmeow"
             New-Item -Force $p | Out-Null; Set-Item $p -Value $m
           }
-          npm install --prefix tests/extension
+          Push-Location tests/extension; npm install; Pop-Location
           node tests/extension/e2e.mjs --ext extension --data ci-ext --out ext-shots --app; $s = $LASTEXITCODE
           if ($app.HasExited) { throw "Not Meow closed by itself" }
           Stop-Process $app; Start-Sleep 1

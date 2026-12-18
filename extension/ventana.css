@@ -1,35 +1,37 @@
+@font-face { font-family: 'Not Meow Pixel'; src: url(letra.ttf) format('truetype'); }
 :root { --contorno: #543A42; --ciruela: #7A6870; --hueso: #E0D5C5; --papel: #F3ECDF; --nata: #FBF6EA; --blanco: #FFFDF8;
         --acento: #DC6250; --peligro: #A8433A; --hoja: #5C8A5C; }
 * { box-sizing: border-box; }
 body { margin: 0; width: 330px; background: var(--papel); color: var(--contorno);
-       font: 14px/1.4 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif; }
+       font: 20px/28px 'Not Meow Pixel', ui-monospace, monospace; -webkit-font-smoothing: none; }
+b, strong, h1, h2, h3, button { font-weight: normal; }
 header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--hueso); border-bottom: 2px solid var(--ciruela); }
 header img { image-rendering: pixelated; }
-header strong { font-size: 16px; }
+header strong { font-size: 20px; }
 section { padding: 12px 14px; }
 .estado { background: var(--nata); border-bottom: 2px solid var(--hueso); }
 .estado p { margin: 0 0 4px; }
-#conexion { display: flex; gap: 8px; align-items: baseline; font-weight: 600; }
+#conexion { display: flex; gap: 8px; align-items: baseline; }
 #conexion::before { content: ""; flex: none; width: 8px; height: 8px; background: var(--ciruela); transform: translateY(-1px); }
 #conexion.bien::before { background: var(--hoja); }
 #conexion.mal::before { background: var(--acento); }
 #conexion.mal { font-weight: 400; }
-h2 { font-size: 14px; margin: 0 0 8px; }
-h3 { font-size: 12px; margin: 12px 0 6px; color: var(--ciruela); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+h2 { font-size: 20px; margin: 0 0 8px; color: var(--ciruela); }
+h3 { font-size: 20px; margin: 12px 0 6px; color: var(--ciruela); }
 ul { list-style: none; margin: 0 0 8px; padding: 0; }
 li { display: flex; align-items: center; justify-content: space-between; background: var(--nata); padding: 6px 8px; margin-bottom: 4px;
      box-shadow: inset 0 -2px 0 var(--hueso); }
 li.vacio { color: var(--ciruela); background: none; box-shadow: none; padding: 0; }
-.quitar { all: unset; cursor: pointer; color: var(--peligro); font-size: 12px; font-weight: 600; }
+.quitar { all: unset; cursor: pointer; color: var(--peligro); font-size: 20px; }
 .quitar:disabled { color: var(--hueso); cursor: not-allowed; }
 form { display: flex; gap: 6px; }
 input { flex: 1; min-width: 0; font: inherit; color: var(--contorno); background: var(--blanco); border: 2px solid var(--ciruela); padding: 5px 7px; outline: none; }
 input:focus { border-color: var(--contorno); }
-button.principal, #agregar { all: unset; cursor: pointer; background: var(--acento); color: var(--nata); font-weight: 600; padding: 5px 12px 7px;
+button.principal, #agregar { all: unset; cursor: pointer; background: var(--acento); color: var(--nata); padding: 4px 12px 8px;
      box-shadow: inset 0 -3px 0 var(--peligro);
      clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px); }
 #sugeridos { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { all: unset; cursor: pointer; background: var(--nata); border: 2px solid var(--hueso); padding: 2px 8px; font-size: 13px; }
+.chip { all: unset; cursor: pointer; background: var(--nata); border: 2px solid var(--hueso); padding: 0 8px 2px; font-size: 20px; }
 .chip:hover { border-color: var(--ciruela); }
-.aviso { color: var(--ciruela); font-size: 12px; margin: 0 0 8px; }
-.error { color: var(--peligro); font-size: 12px; margin: 6px 0 0; }
+.aviso { color: var(--ciruela); font-size: 20px; margin: 0 0 8px; }
+.error { color: var(--peligro); font-size: 20px; margin: 6px 0 0; }

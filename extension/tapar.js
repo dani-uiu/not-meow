@@ -14,7 +14,8 @@
     .velo { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center;
       background-color: rgba(84, 58, 66, 0.95);
       background-image: radial-gradient(circle, ${P.sombra} 1.6px, transparent 1.8px); background-size: 16px 16px;
-      font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif; color: ${P.contorno};
+      font-family: 'Not Meow Pixel', ui-monospace, monospace; font-weight: normal; color: ${P.contorno};
+      -webkit-font-smoothing: none; font-smooth: never;
       cursor: default; user-select: none; }
     .lugar { position: relative; margin-top: 120px; }
     .marco { background: ${P.contorno}; padding: 4px;
@@ -22,14 +23,14 @@
     .tarjeta { width: 456px; max-width: calc(100vw - 48px); box-sizing: border-box; background: ${P.nata}; padding: 22px 26px 22px;
       box-shadow: inset 0 -6px 0 ${P.hueso};
       clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px); }
-    h1 { margin: 0 0 12px; font-size: 21px; line-height: 1.25; font-weight: 700; color: ${P.contorno}; }
-    p { margin: 0 0 8px; font-size: 15px; line-height: 1.4; color: ${P.contorno}; }
+    h1 { margin: 0 0 14px; font-size: 30px; line-height: 39px; font-weight: normal; color: ${P.contorno}; }
+    p { margin: 0 0 8px; font-size: 20px; line-height: 28px; color: ${P.contorno}; }
     ul { margin: 0 0 14px; padding: 0; list-style: none; }
-    li { font-size: 15px; line-height: 1.35; padding: 7px 10px; margin: 0 0 6px; background: ${P.papel}; color: ${P.contorno};
+    li { font-size: 20px; line-height: 28px; padding: 6px 12px; margin: 0 0 6px; background: ${P.papel}; color: ${P.contorno};
       box-shadow: inset 4px 0 0 ${P.acento}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     li.mas { background: none; box-shadow: none; padding: 0 2px; color: ${P.ciruela}; }
-    .pie { color: ${P.ciruela}; font-size: 13px; margin-bottom: 16px; }
-    button { all: unset; cursor: pointer; display: inline-block; font: 600 15px "Segoe UI", system-ui, -apple-system, sans-serif;
+    .pie { color: ${P.ciruela}; font-size: 20px; line-height: 28px; margin-bottom: 18px; }
+    button { all: unset; cursor: pointer; display: inline-block; font: normal 20px/28px 'Not Meow Pixel', ui-monospace, monospace;
       background: ${P.acento}; color: ${P.nata}; padding: 9px 18px 12px; box-shadow: inset 0 -4px 0 ${P.peligro};
       clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px); }
     button:hover { filter: brightness(1.05); }
@@ -38,6 +39,14 @@
   `;
 
   function sitioBonito() { return host.replace(/^www\./, ''); }
+
+  // The app's own pixel letters. Loaded from bytes so the page's rules on fonts do not get in the way.
+  let letra = null;
+  function cargarLetra() {
+    if (!letra) letra = fetch(chrome.runtime.getURL('letra.ttf')).then(r => r.arrayBuffer())
+      .then(b => { const f = new FontFace('Not Meow Pixel', b); document.fonts.add(f); return f.load(); }).catch(() => null);
+    return letra;
+  }
 
   async function cargarGatos() {
     if (gatos) return gatos;
@@ -95,7 +104,7 @@
 
   async function poner() {
     if (raiz) { llenar(sombra); if (!raiz.isConnected) document.documentElement.appendChild(raiz); return; }
-    await cargarGatos();
+    await Promise.all([cargarGatos(), cargarLetra()]);
     if (raiz || !NM.tapar(estado, sitios, host)) return;
     raiz = document.createElement('not-meow-gato');
     sombra = raiz.attachShadow({ mode: 'closed' });
