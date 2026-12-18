@@ -35,7 +35,7 @@ var NM = (() => {
       sobre: (gato, sitio) => `${gato} está echado sobre ${sitio}`,
       quedan: n => n === 1 ? 'Te queda una tarea antes de volver aquí:' : `Te quedan ${n} tareas antes de volver aquí:`,
       mas: n => n === 1 ? 'y una más' : `y ${n} más`,
-      seVa: 'Cuando las termines en Not Meow, el gato se va solo.',
+      seVa: n => n === 1 ? 'Cuando la termines en Not Meow, el gato se va solo.' : 'Cuando las termines en Not Meow, el gato se va solo.',
       cerrar: 'Cerrar pestaña',
       // la ventanita
       conectada: 'Conectada con Not Meow',
@@ -58,7 +58,7 @@ var NM = (() => {
       sobre: (gato, sitio) => `${gato} is lying on ${sitio}`,
       quedan: n => n === 1 ? 'You have one task left before you come back here:' : `You have ${n} tasks left before you come back here:`,
       mas: n => n === 1 ? 'and one more' : `and ${n} more`,
-      seVa: 'When you finish them in Not Meow, the cat leaves by itself.',
+      seVa: n => n === 1 ? 'When you finish it in Not Meow, the cat leaves by itself.' : 'When you finish them in Not Meow, the cat leaves by itself.',
       cerrar: 'Close tab',
       conectada: 'Connected to Not Meow',
       sinApp: 'Not Meow is closed on your computer. Open it so the cat looks after these sites.',

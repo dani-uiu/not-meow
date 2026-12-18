@@ -87,7 +87,7 @@
     ul.textContent = '';
     for (const titulo of tareas) { const li = document.createElement('li'); li.textContent = titulo; ul.appendChild(li); }
     if (n > tareas.length) { const li = document.createElement('li'); li.className = 'mas'; li.textContent = tx.mas(n - tareas.length); ul.appendChild(li); }
-    t.querySelector('.pie').textContent = tx.seVa;
+    t.querySelector('.pie').textContent = tx.seVa(n);
     t.querySelector('button').textContent = tx.cerrar;
   }
 
