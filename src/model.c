@@ -68,7 +68,8 @@ void model_defaults(Model *m) {
     m->s.who = WHO_MISIFUS;
     m->s.day_start = 8 * 60;
     m->s.day_end = 21 * 60 + 30;
-    m->s.lead_days = 2;
+    m->s.net_hours = 12;
+    m->s.next_block = 1;
     m->s.canvas_import = true;
     m->s.autostart = true;
 }
@@ -104,19 +105,111 @@ bool in_hours(const Settings *s, i64 now) {
     if (s->day_start < s->day_end) return mins >= s->day_start && mins < s->day_end;
     return mins >= s->day_start || mins < s->day_end;       // hours that cross midnight
 }
+// ---- blocks ----------------------------------------------------------------
+
+static bool block_on_day(const Block *b, When w) {
+    if (b->date) return b->date == w.y * 10000 + w.mo * 100 + w.d;
+    return (b->days >> w.wday) & 1;
+}
+int block_phase(const Block *b, i64 now, i64 *until) {
+    if (b->end <= b->start || b->start < 0 || b->end > 1440) return PH_OUT;
+    When w = when_of(now);
+    if (!block_on_day(b, w)) return PH_OUT;
+    i64 s = time_of(w.y, w.mo, w.d, b->start / 60, b->start % 60, 0);
+    i64 e = b->end >= 1440 ? time_of(w.y, w.mo, w.d + 1, 0, 0, 0) : time_of(w.y, w.mo, w.d, b->end / 60, b->end % 60, 0);
+    if (now < s || now >= e) return PH_OUT;
+    if (b->rest <= 0 || b->work <= 0) { if (until) *until = e; return PH_WORK; }
+    i64 cyc = (i64)(b->work + b->rest) * 60, off = (now - s) % cyc, next;
+    int ph;
+    if (off < (i64)b->work * 60) { ph = PH_WORK; next = now - off + (i64)b->work * 60; }
+    else { ph = PH_REST; next = now - off + cyc; }
+    if (until) *until = next < e ? next : e;
+    return ph;
+}
+bool block_ahead(const Block *b, i64 from, i64 to) {
+    if (b->end <= b->start) return false;
+    i64 noon = day_start_of(from) + 43200;
+    for (int i = 0; i < 400 && noon - 43200 < to; i++, noon += 86400) {
+        When w = when_of(noon);
+        if (!block_on_day(b, w)) continue;
+        i64 s = time_of(w.y, w.mo, w.d, b->start / 60, b->start % 60, 0);
+        i64 e = b->end >= 1440 ? time_of(w.y, w.mo, w.d + 1, 0, 0, 0) : time_of(w.y, w.mo, w.d, b->end / 60, b->end % 60, 0);
+        if (e > from && s < to) return true;
+    }
+    return false;
+}
+Block *block_find(const Settings *s, int id) {
+    if (!id) return 0;
+    for (int i = 0; i < s->blocks; i++) if (s->block[i].id == id) return (Block *)&s->block[i];
+    return 0;
+}
+Block *block_add(Settings *s) {
+    if (s->blocks >= BLOCKS_MAX) return 0;
+    Block *b = &s->block[s->blocks++];
+    memset(b, 0, sizeof *b);
+    if (s->next_block < 1) s->next_block = 1;
+    b->id = s->next_block++;
+    b->start = 16 * 60; b->end = 19 * 60; b->work = 50; b->rest = 10;
+    return b;
+}
+void block_remove(Model *m, int id) {
+    for (int i = 0; i < m->n; i++) if (m->t[i].block == id) m->t[i].block = 0;
+    for (int i = 0; i < m->s.blocks; i++) if (m->s.block[i].id == id) {
+        memmove(&m->s.block[i], &m->s.block[i + 1], sizeof(Block) * (size_t)(m->s.blocks - i - 1));
+        m->s.blocks--;
+        return;
+    }
+}
+static bool block_has_pending(const Model *m, int id) {
+    for (int i = 0; i < m->n; i++) if (m->t[i].block == id && m->t[i].state == ST_PENDING) return true;
+    return false;
+}
+const Block *block_working(const Model *m, i64 now) {
+    for (int i = 0; i < m->s.blocks; i++)
+        if (block_phase(&m->s.block[i], now, 0) == PH_WORK && block_has_pending(m, m->s.block[i].id)) return &m->s.block[i];
+    return 0;
+}
+const Block *block_resting(const Model *m, i64 now, i64 *until) {
+    for (int i = 0; i < m->s.blocks; i++)
+        if (block_phase(&m->s.block[i], now, until) == PH_REST && block_has_pending(m, m->s.block[i].id)) return &m->s.block[i];
+    return 0;
+}
+
+// ---- when a task counts ----------------------------------------------------
+
+static i64 task_end(const Task *t) {             // the moment it stops being on time
+    return t->kind == KIND_TIME ? day_start_of(t->due + 86400) : t->due;
+}
+static i64 net_from(const Model *m, const Task *t) {
+    if (t->kind == KIND_TIME) return day_start_of(t->due);
+    return t->due - (i64)m->s.net_hours * 3600;
+}
+i64 task_from(const Model *m, const Task *t) {
+    if (t->block && block_find(&m->s, t->block)) return 0;
+    if (t->plan_at) return t->plan_at;
+    return net_from(m, t);
+}
 bool task_counts(const Model *m, const Task *t, i64 now) {
     if (t->state != ST_PENDING) return false;
-    if (t->kind == KIND_TIME) return day_key(t->due) <= day_key(now);
-    i64 from = day_start_of(t->due) - (i64)m->s.lead_days * 86400;
-    return now >= from;
+    const Block *b = block_find(&m->s, t->block);
+    if (b) {
+        if (block_phase(b, now, 0) == PH_WORK) return true;
+        if (block_ahead(b, now, task_end(t))) return false;     // its turn is still coming
+        return now >= net_from(m, t);                          // the block is over: the net catches it
+    }
+    if (t->plan_at) return now >= t->plan_at;
+    return now >= net_from(m, t);
 }
 int pending_now(const Model *m, i64 now) {
     int n = 0;
     for (int i = 0; i < m->n; i++) n += task_counts(m, &m->t[i], now);
     return n;
 }
+// Your hours rule the cat, except in a block: a block is time you chose yourself.
 bool should_block(const Model *m, i64 now) {
-    return m->s.apps > 0 && now >= m->s.pause_until && in_hours(&m->s, now) && pending_now(m, now) > 0;
+    if (!m->s.apps || now < m->s.pause_until) return false;
+    if (block_working(m, now)) return true;
+    return in_hours(&m->s, now) && pending_now(m, now) > 0;
 }
 
 void task_finish(Model *m, Task *t, int how, i64 now) {
@@ -211,7 +304,7 @@ char *model_write(const Model *m) {
     kv_i(&b, "next_id", m->next_id);
     kv_i(&b, "who", s->who);
     kv_i(&b, "day_start", s->day_start); kv_i(&b, "day_end", s->day_end);
-    kv_i(&b, "lead_days", s->lead_days);
+    kv_i(&b, "net_hours", s->net_hours); kv_i(&b, "next_block", s->next_block);
     kv_s(&b, "canvas_url", s->canvas_url); kv_s(&b, "canvas_token", s->canvas_token);
     kv_s(&b, "ical_url", s->ical_url);
     kv_i(&b, "streak", s->streak); kv_i(&b, "best_streak", s->best_streak);
@@ -222,6 +315,14 @@ char *model_write(const Model *m) {
     kv_i(&b, "pause_until", s->pause_until);
     kv_i(&b, "canvas_import", s->canvas_import); kv_i(&b, "autostart", s->autostart);
     for (int i = 0; i < s->apps; i++) { put_s(&b, "[app]\n"); kv_s(&b, "id", s->app[i].id); kv_s(&b, "name", s->app[i].name); }
+    for (int i = 0; i < s->blocks; i++) {
+        const Block *k = &s->block[i];
+        put_s(&b, "[block]\n");
+        kv_i(&b, "id", k->id); kv_s(&b, "name", k->name);
+        kv_i(&b, "days", k->days); kv_i(&b, "date", k->date);
+        kv_i(&b, "start", k->start); kv_i(&b, "end", k->end);
+        kv_i(&b, "work", k->work); kv_i(&b, "rest", k->rest);
+    }
     for (int i = 0; i < s->witnesses; i++) { put_s(&b, "[witness]\n"); kv_s(&b, "name", s->witness[i].name); kv_s(&b, "secret", s->witness[i].secret); }
     for (int i = 0; i < m->n; i++) {
         const Task *t = &m->t[i];
@@ -235,6 +336,7 @@ char *model_write(const Model *m) {
         kv_i(&b, "canvas_course", t->canvas_course); kv_i(&b, "canvas_assignment", t->canvas_assignment);
         kv_i(&b, "witness", t->witness); kv_i(&b, "witness_wait", t->witness_wait); kv_i(&b, "witness_asked", t->witness_asked);
         kv_s(&b, "source", t->source);
+        kv_i(&b, "plan_at", t->plan_at); kv_i(&b, "block", t->block);
     }
     return b.p;
 }
@@ -249,9 +351,9 @@ static void unescape(char *s) {
 }
 void model_read(Model *m, const char *text) {
     model_defaults(m);
-    enum { SEC_NONE, SEC_SET, SEC_APP, SEC_WIT, SEC_TASK } sec = SEC_NONE;
+    enum { SEC_NONE, SEC_SET, SEC_APP, SEC_WIT, SEC_TASK, SEC_BLOCK } sec = SEC_NONE;
     Settings *s = &m->s;
-    Task *t = 0; AppRef *a = 0; Witness *w = 0;
+    Task *t = 0; AppRef *a = 0; Witness *w = 0; Block *bk = 0;
     const char *p = text;
     int max_id = 0;
     while (p && *p) {
@@ -264,10 +366,11 @@ void model_read(Model *m, const char *text) {
         p = e ? e + 1 : 0;
         if (!line[0] || line[0] == '#') continue;
         if (line[0] == '[') {
-            t = 0; a = 0; w = 0;
+            t = 0; a = 0; w = 0; bk = 0;
             if (!strcmp(line, "[settings]")) sec = SEC_SET;
             else if (!strcmp(line, "[app]")) { sec = SEC_APP; if (s->apps < APPS_MAX) { a = &s->app[s->apps++]; memset(a, 0, sizeof *a); } }
             else if (!strcmp(line, "[witness]")) { sec = SEC_WIT; if (s->witnesses < WITNESS_MAX) { w = &s->witness[s->witnesses++]; memset(w, 0, sizeof *w); } }
+            else if (!strcmp(line, "[block]")) { sec = SEC_BLOCK; if (s->blocks < BLOCKS_MAX) { bk = &s->block[s->blocks++]; memset(bk, 0, sizeof *bk); } }
             else if (!strcmp(line, "[task]")) { sec = SEC_TASK; if (m->n < TASKS_MAX) { t = &m->t[m->n++]; memset(t, 0, sizeof *t); t->witness_wait = 30; } }
             else sec = SEC_NONE;
             continue;
@@ -282,7 +385,7 @@ void model_read(Model *m, const char *text) {
         if (sec == SEC_SET) {
             if (0) {}
             I("next_id", m->next_id); I("who", s->who);
-            I("day_start", s->day_start); I("day_end", s->day_end); I("lead_days", s->lead_days);
+            I("day_start", s->day_start); I("day_end", s->day_end); I("net_hours", s->net_hours); I("next_block", s->next_block);
             S("canvas_url", s->canvas_url); S("canvas_token", s->canvas_token); S("ical_url", s->ical_url);
             I("streak", s->streak); I("best_streak", s->best_streak);
             I("luna", s->luna); I("luna_seen", s->luna_seen); I("last_day", s->last_day);
@@ -290,6 +393,9 @@ void model_read(Model *m, const char *text) {
             I("pause_until", s->pause_until); I("canvas_import", s->canvas_import); I("autostart", s->autostart);
         } else if (sec == SEC_APP && a) {
             if (0) {} S("id", a->id); S("name", a->name);
+        } else if (sec == SEC_BLOCK && bk) {
+            if (0) {} I("id", bk->id); S("name", bk->name); I("days", bk->days); I("date", bk->date);
+            I("start", bk->start); I("end", bk->end); I("work", bk->work); I("rest", bk->rest);
         } else if (sec == SEC_WIT && w) {
             if (0) {} S("name", w->name); S("secret", w->secret);
         } else if (sec == SEC_TASK && t) {
@@ -302,6 +408,7 @@ void model_read(Model *m, const char *text) {
             I("canvas_course", t->canvas_course); I("canvas_assignment", t->canvas_assignment);
             I("witness", t->witness); I("witness_wait", t->witness_wait); I("witness_asked", t->witness_asked);
             S("source", t->source);
+            I("plan_at", t->plan_at); I("block", t->block);
             if (t->id > max_id) max_id = t->id;
         }
         #undef I
@@ -312,7 +419,18 @@ void model_read(Model *m, const char *text) {
     if (s->who < 0 || s->who >= WHO_N || (s->who == WHO_LUNA && !s->luna)) s->who = WHO_MISIFUS;
     if (s->day_start < 0 || s->day_start > 1440) s->day_start = 480;
     if (s->day_end < 0 || s->day_end > 1440) s->day_end = 1290;
-    if (s->lead_days < 0 || s->lead_days > 14) s->lead_days = 2;
+    if (s->net_hours < 1 || s->net_hours > 72) s->net_hours = 12;
+    for (int i = 0; i < s->blocks; i++) {
+        Block *x = &s->block[i];
+        if (x->id < 1) x->id = s->next_block > 0 ? s->next_block : 1;
+        if (x->id >= s->next_block) s->next_block = x->id + 1;
+        if (x->start < 0 || x->start > 1439) x->start = 16 * 60;
+        if (x->end <= x->start || x->end > 1440) x->end = x->start + 60 > 1440 ? 1440 : x->start + 60;
+        if (x->work < 5 || x->work > 240) x->work = 50;
+        if (x->rest < 0 || x->rest > 120) x->rest = 10;
+        x->days &= 0x7F;
+    }
+    if (s->next_block < 1) s->next_block = 1;
     for (int i = 0; i < m->n; i++) {
         Task *x = &m->t[i];
         if (x->kind != KIND_TIME && x->kind != KIND_DELIVER) x->kind = KIND_DELIVER;
@@ -321,5 +439,7 @@ void model_read(Model *m, const char *text) {
         if (x->minutes < 0 || x->minutes > 24 * 60) x->minutes = 25;
         if (x->witness < 0 || x->witness >= s->witnesses) x->witness = 0;
         if (x->witness_wait < 1 || x->witness_wait > 24 * 60) x->witness_wait = 30;
+        if (x->block && !block_find(s, x->block)) x->block = 0;
+        if (x->plan_at < 0) x->plan_at = 0;
     }
 }

@@ -236,7 +236,7 @@ bool app_blocks(const char *id) {
 }
 
 static int screen;
-enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA, S_WELCOME };
+enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA, S_WELCOME, S_PLAN, S_BLOCK };
 static void go(int s);
 static int open_task;
 void app_poked(void) { if (screen != S_TASK && screen != S_NEW && screen != S_EXIT) go(S_HOME); plat_show_main(); }
@@ -286,6 +286,13 @@ static char code_in[16]; static int confirm_delete; static uint32_t exit_since; 
 static bool luna_pending;
 static int konami_step;
 static int wel, apps_back = S_SETTINGS;       // the first-run guide: which step; where "Done" on the apps screen goes
+// "when you do it": not planned, at a time, or in a block
+enum { PLAN_NONE, PLAN_TIME, PLAN_BLOCK };
+typedef struct { int mode, day, block; char clock[8]; } Plan;
+static Plan np;                                // the plan on the new task screen and the plan screen
+static bool nt_keep;                           // coming back to the new task screen: keep what was typed
+// the block editor
+static struct { int id, once, days, day, work, rest; char name[40], start[8], end[8]; bool pick[TASKS_MAX]; int back; } bz;
 
 // Up up down down left right left right B A, anywhere outside a text field.
 static void konami(const Input *in) {
@@ -302,12 +309,17 @@ static void konami(const Input *in) {
     }
 }
 
+static void plan_load(const Task *t, i64 now);
+static void block_load(int id, int back);
 static void go(int s) {
     screen = s; ui.scroll = 0; ui.focus = ui.focus_next = 0; confirm_delete = 0;
-    if (s == S_NEW) {
+    if (s == S_NEW && !nt_keep) {
         memset(&nt, 0, sizeof nt); nt.kind = KIND_DELIVER; nt.free = FREE_FILE; nt.minutes = 25; nt.wait = 30; nt.day = 1;
         strcpy(nt.clock, "23:59");
+        plan_load(0, plat_now());
     }
+    nt_keep = false;
+    if (s == S_PLAN) plan_load(task_find(&M, open_task), plat_now());
     if (s == S_SETTINGS) { fmt_clock(M.s.day_start, f_start); fmt_clock(M.s.day_end, f_end); }
     if (s == S_APPS) nrunning = plat_running_apps(running, 64);
     if (s == S_WITNESS) memset(&wz, 0, sizeof wz);
@@ -341,7 +353,11 @@ static void back_button(void) {
     const char *lab = T("Volver", "Back");
     int w = text_w(lab) + 20;
     bool over = hit(6, 7, w, 18);
-    if (button(6, 7, w, 18, "", B_QUIET) || ui.in->key == KEY_ESC) go(S_HOME);
+    if (button(6, 7, w, 18, "", B_QUIET) || ui.in->key == KEY_ESC) {
+        if (screen == S_PLAN) go(S_TASK);
+        else if (screen == S_BLOCK) { if (bz.back == S_NEW) nt_keep = true; go(bz.back); }
+        else go(S_HOME);
+    }
     // a small pixel arrow, then the word
     int ax = 11, ay = 15 + (over && ui.in->down ? 1 : 0);
     for (int i = 0; i < 4; i++) { put(ui.c, ax + i, ay - i, INK); put(ui.c, ax + i, ay + i, INK); put(ui.c, ax + i + 1, ay - i, INK); put(ui.c, ax + i + 1, ay + i, INK); }
@@ -366,11 +382,142 @@ static void corner_cat(int emo) {
     canvas_free(&one);
 }
 
+// ---- planning: when you do a task, and work blocks ----------------------------------
+static const char *block_title(const Block *b) { return b->name[0] ? b->name : T("Bloque sin nombre", "Unnamed block"); }
+static void fmt_end(int mins, char *out) { if (mins >= 1440) strcpy(out, "24:00"); else fmt_clock(mins, out); }
+static void block_words(const Block *b, i64 now, char *out, int cap) {
+    static const char *dES[] = { "dom", "lun", "mar", "mié", "jue", "vie", "sáb" }, *dEN[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+    char days[96] = "";
+    if (b->date) fmt_day(time_of(b->date / 10000, b->date / 100 % 100, b->date % 100, 12, 0, 0), now, days, sizeof days);
+    else if (b->days == 0x7F) str_copy(days, T("Todos los días", "Every day"), sizeof days);
+    else if (b->days == 0x3E) str_copy(days, T("Entre semana", "Weekdays"), sizeof days);
+    else if (b->days == 0x41) str_copy(days, T("Fines de semana", "Weekends"), sizeof days);
+    else {
+        int total = 0, n = 0;
+        for (int i = 0; i < 7; i++) total += (b->days >> i) & 1;
+        for (int k = 1; k <= 7; k++) {
+            int i = k % 7;
+            if (!((b->days >> i) & 1)) continue;
+            if (n++) strcat(days, n == total ? T(" y ", " and ") : ", ");
+            strcat(days, es() ? dES[i] : dEN[i]);
+        }
+        if (!total) str_copy(days, T("Ningún día", "No day"), sizeof days);
+    }
+    if (days[0] >= 'a' && days[0] <= 'z') days[0] = (char)(days[0] - 32);
+    char a[8], z[8]; fmt_clock(b->start, a); fmt_end(b->end, z);
+    if (b->rest > 0) snprintf(out, (size_t)cap, T("%s, %s a %s · %d min y %d de descanso", "%s, %s to %s · %d min, %d off"), days, a, z, b->work, b->rest);
+    else snprintf(out, (size_t)cap, T("%s, %s a %s · sin descansos", "%s, %s to %s · no breaks"), days, a, z);
+}
+static void plan_load(const Task *t, i64 now) {
+    memset(&np, 0, sizeof np);
+    strcpy(np.clock, "17:00");
+    if (M.s.blocks) np.block = M.s.block[0].id;
+    if (!t) return;
+    if (t->block && block_find(&M.s, t->block)) { np.mode = PLAN_BLOCK; np.block = t->block; }
+    else if (t->plan_at) {
+        np.mode = PLAN_TIME;
+        np.day = days_apart(now, t->plan_at); if (np.day < 0) np.day = 0;
+        When w = when_of(t->plan_at); fmt_clock(w.h * 60 + w.mi, np.clock);
+    }
+}
+static i64 plan_time(const Plan *p, i64 now) {          // -1 when the time cannot be read
+    int mins = parse_hhmm(p->clock);
+    if (mins < 0) return -1;
+    if (mins >= 1440) mins = 1439;
+    When w = when_of(day_start_of(now) + (i64)p->day * 86400 + 43200);
+    return time_of(w.y, w.mo, w.d, mins / 60, mins % 60, 0);
+}
+// Puts the plan on the task. Returns what to tell the person when it cannot.
+static const char *plan_apply(Task *t, const Plan *p, i64 now) {
+    if (p->mode == PLAN_TIME) {
+        i64 at = plan_time(p, now);
+        if (at < 0) return T("La hora no se entiende. Usa algo como 17:00.", "I cannot read that time. Use something like 5:00 pm.");
+        if (t->kind == KIND_DELIVER && at >= t->due) return T("Esa hora es después de la entrega.", "That is after it is due.");
+        t->plan_at = at; t->block = 0;
+    } else if (p->mode == PLAN_BLOCK) {
+        if (!block_find(&M.s, p->block)) return T("Elige un bloque.", "Pick a block.");
+        t->block = p->block; t->plan_at = 0;
+    } else { t->plan_at = 0; t->block = 0; }
+    return 0;
+}
+// How a task is planned, in words.
+static void plan_words(const Task *t, i64 now, char *out, int cap) {
+    char w[64];
+    const Block *b = block_find(&M.s, t->block);
+    bool counts = task_counts(&M, t, now);
+    if (b) snprintf(out, (size_t)cap, counts && block_phase(b, now, 0) == PH_WORK ? T("En el bloque %s: es turno de trabajo.", "In the block %s: it is a work turn.")
+                                                                              : T("En el bloque %s: el gato tapa en sus turnos de trabajo.", "In the block %s: the cat covers in its work turns."), block_title(b));
+    else if (t->plan_at) { fmt_when(t->plan_at, now, w, sizeof w); snprintf(out, (size_t)cap, T("La planeaste para %s.", "You planned it for %s."), w); }
+    else if (t->kind == KIND_TIME) str_copy(out, T("Sin planear: el gato tapa todo ese día.", "Not planned: the cat covers all that day."), (size_t)cap);
+    else { fmt_when(task_from(&M, t), now, w, sizeof w); snprintf(out, (size_t)cap, T("Sin planear: el gato tapa desde %s.", "Not planned: the cat covers from %s."), w); }
+}
+// The "when you will do it" part of a form. fixed_day >= 0: a time task, its day is set.
+static int plan_widget(int y, Plan *p, i64 now, int kind, int fixed_day) {
+    char b[200];
+    label(12, y, T("Cuándo la haces", "When you will do it"), MUTED); y += 12;
+    const char *modes[] = { T("Sin planear", "Not planned"), T("A una hora", "At a time"), T("En un bloque", "In a block") };
+    chips(12, y, modes, 3, &p->mode); y += 20;
+    if (p->mode == PLAN_TIME) {
+        if (fixed_day < 0) { char d[48]; fmt_day(day_start_of(now) + (i64)p->day * 86400 + 43200, now, d, sizeof d); stepper(12, y, 170, d, &p->day, 0, 120, 1); }
+        else { p->day = fixed_day; label(12, y + 4, T("Ese día, a las", "That day, at"), INK); }
+        field(13, 190, y, 60, p->clock, sizeof p->clock, "17:00", false);
+        y += 22;
+        i64 at = plan_time(p, now);
+        const char *s = at >= 0 && !in_hours(&M.s, at) ? T("Esa hora está fuera del horario del gato: empezará a tapar cuando empiece tu horario.", "That is outside the cat's hours: it starts covering when your hours begin.")
+                                                       : T("El gato tapa desde esa hora hasta que la acabes.", "The cat covers from then until you finish it.");
+        y += wrap(12, y, APP_W - 24, s, MUTED, 3);
+    } else if (p->mode == PLAN_BLOCK) {
+        if (!M.s.blocks) {
+            y += wrap(12, y, APP_W - 24, T("Aún no tienes bloques de trabajo: un rato con varias tareas y descansos de por medio.", "You have no work blocks yet: a stretch of time for several tasks, with breaks in between."), MUTED, 3) + 4;
+            if (button(12, y, 120, 18, T("Crear un bloque", "Make a block"), B_PLAIN)) { block_load(0, screen); go(S_BLOCK); return y; }
+            y += 20;
+        } else {
+            int i = 0;
+            for (int k = 0; k < M.s.blocks; k++) if (M.s.block[k].id == p->block) i = k;
+            stepper(12, y, 200, block_title(&M.s.block[i]), &i, 0, M.s.blocks - 1, 1);
+            p->block = M.s.block[i].id;
+            if (link_text(226, y + 4, T("Nuevo", "New"))) { block_load(0, screen); go(S_BLOCK); return y; }
+            y += 20;
+            block_words(&M.s.block[i], now, b, sizeof b);
+            y += wrap(12, y, APP_W - 24, b, MUTED, 2);
+        }
+    } else {
+        if (kind == KIND_TIME) str_copy(b, T("El gato tapa todo ese día, dentro de tu horario.", "The cat covers all that day, inside your hours."), sizeof b);
+        else snprintf(b, sizeof b, T("El gato tapa solo en las últimas %d horas antes de la entrega.", "The cat only covers in the last %d hours before it is due."), M.s.net_hours);
+        y += wrap(12, y, APP_W - 24, b, MUTED, 3);
+    }
+    return y;
+}
+// the block editor
+static int bz_picked[TASKS_MAX], bz_npicked;
+static bool bz_has(int id) { for (int i = 0; i < bz_npicked; i++) if (bz_picked[i] == id) return true; return false; }
+static void bz_set(int id, bool on) {
+    for (int i = 0; i < bz_npicked; i++) if (bz_picked[i] == id) { if (!on) bz_picked[i] = bz_picked[--bz_npicked]; return; }
+    if (on && bz_npicked < TASKS_MAX) bz_picked[bz_npicked++] = id;
+}
+static void block_load(int id, int back) {
+    memset(&bz, 0, sizeof bz); bz_npicked = 0;
+    bz.back = back;
+    Block def = { 0 }; def.start = 16 * 60; def.end = 19 * 60; def.work = 50; def.rest = 10; def.days = 0x3E;
+    const Block *b = block_find(&M.s, id);
+    if (b) bz.id = id; else b = &def;
+    str_copy(bz.name, b->name, sizeof bz.name);
+    bz.once = b->date != 0;
+    bz.days = b->days ? b->days : 0x3E;
+    if (b->date) { bz.day = days_apart(plat_now(), time_of(b->date / 10000, b->date / 100 % 100, b->date % 100, 12, 0, 0)); if (bz.day < 0) bz.day = 0; }
+    fmt_clock(b->start, bz.start); fmt_end(b->end, bz.end);
+    bz.work = b->work; bz.rest = b->rest;
+    for (int i = 0; i < M.n; i++) if (bz.id && M.t[i].block == bz.id) bz_set(M.t[i].id, true);
+}
+
 static void home(i64 now) {
     // the cat and how things stand
     bool block = should_block(&M, now), hours = in_hours(&M.s, now);
     int n = pending_now(&M, now);
-    int emo = !hours ? EMO_SUENO : block ? EMO_MOLESTO : n ? EMO_NEUTRAL : EMO_CONTENTO;
+    int emo = !hours && !block ? EMO_SUENO : block ? EMO_MOLESTO : n ? EMO_NEUTRAL : EMO_CONTENTO;
+    i64 rest_until = 0;
+    const Block *bw = M.s.apps && now >= M.s.pause_until ? block_working(&M, now) : 0;
+    const Block *br = !block && M.s.apps && now >= M.s.pause_until ? block_resting(&M, now, &rest_until) : 0;
     const SprSet *cat = spr_sit(M.s.who, emo);
     band(0, 44, true);
     spr_draw(ui.c, cat, 0, 10, 45 - cat->h, false);
@@ -385,6 +532,8 @@ static void home(i64 now) {
     const char *state;
     if (!M.s.apps) state = T("Primero elige qué apps tapa el gato.", "First choose which apps the cat covers.");
     else if (now < M.s.pause_until) { char t2[8]; When w = when_of(M.s.pause_until); fmt_clock(w.h * 60 + w.mi, t2); snprintf(b, sizeof b, T("Saliste por emergencia. El gato vuelve a las %s.", "You used the emergency exit. The cat is back at %s."), t2); state = b; }
+    else if (bw) { i64 u = 0; block_phase(bw, now, &u); char t2[8]; When w = when_of(u); fmt_clock(w.h * 60 + w.mi, t2); snprintf(b, sizeof b, T("Turno de trabajo en %s hasta las %s.", "Work turn in %s until %s."), block_title(bw), t2); state = b; }
+    else if (br) { char t2[8]; When w = when_of(rest_until); fmt_clock(w.h * 60 + w.mi, t2); snprintf(b, sizeof b, T("Descanso en %s hasta las %s. El gato te deja libre.", "Break in %s until %s. The cat leaves you alone."), block_title(br), t2); state = b; }
     else if (!hours) state = T("Fuera de tu horario. El gato duerme.", "Outside your hours. The cat is asleep.");
     else if (block) state = n == 1 ? T("El gato está echado en tus apps hasta que acabes esto.", "The cat is lying on your apps until you finish this.") : T("El gato está echado en tus apps hasta que acabes esto.", "The cat is lying on your apps until you finish these.");
     else if (M.n) state = T("Nada pendiente por ahora. Tus apps están libres.", "Nothing due right now. Your apps are free.");
@@ -441,6 +590,12 @@ static void home(i64 now) {
             fmt_when(t->due, now, when, sizeof when);
             snprintf(sub, sizeof sub, "%s %s · %s", t->due < now ? T("Atrasada,", "Late,") : T("Entrega", "Due"), when, free_name(t->free));
         }
+        if (t->state == ST_PENDING && !t->timer_started) {        // how it is planned
+            const Block *bb = block_find(&M.s, t->block);
+            char pl[96];
+            if (bb) { snprintf(pl, sizeof pl, " · %s", block_title(bb)); strncat(sub, pl, sizeof sub - strlen(sub) - 1); }
+            else if (t->plan_at && !counts) { fmt_when(t->plan_at, now, when, sizeof when); snprintf(pl, sizeof pl, T(" · la haces %s", " · doing it %s"), when); strncat(sub, pl, sizeof sub - strlen(sub) - 1); }
+        }
         text(c, text_fit(sub, APP_W - 70, tb, sizeof tb), 41, ry + 14, t->due < now && t->state == ST_PENDING ? ACCENT : MUTED);
         if (over) ui.hand = true;
         if (over && ui.in->pressed) { open_task = t->id; go(S_TASK); }
@@ -462,7 +617,15 @@ static void task_screen(i64 now) {
     y += wrap(12, y, APP_W - 24, t->title, INK, 3) + 2;
     if (t->kind == KIND_TIME) { fmt_day(t->due, now, w, sizeof w); snprintf(b, sizeof b, T("%d minutos · %s", "%d minutes · %s"), t->minutes, w); }
     else { fmt_when(t->due, now, w, sizeof w); snprintf(b, sizeof b, T("Se entrega %s · te liberas con %s", "Due %s · you get free with %s"), w, free_name(t->free)); }
-    y += wrap(12, y, APP_W - 24, b, MUTED, 2) + 8;
+    y += wrap(12, y, APP_W - 24, b, MUTED, 2) + 4;
+    if (t->state == ST_PENDING) {
+        char pw[200]; plan_words(t, now, pw, sizeof pw);
+        const char *lab = t->plan_at || block_find(&M.s, t->block) ? T("Cambiar", "Change") : T("Planear", "Plan");
+        bool can = !task_counts(&M, t, now);
+        int h = wrap(12, y, can ? APP_W - 34 - text_w(lab) : APP_W - 24, pw, MUTED, 2);
+        if (can && link_text(APP_W - 12 - text_w(lab), y, lab)) { go(S_PLAN); return; }
+        y += h + 6;
+    } else y += 4;
     {
         bool late = t->state == ST_PENDING && t->kind == KIND_DELIVER && t->due < now;
         corner_cat(t->state == ST_DONE ? EMO_CONTENTO : t->timer_started ? EMO_SUENO : late ? EMO_MOLESTO : EMO_NEUTRAL);
@@ -623,21 +786,27 @@ static void new_screen(i64 now) {
             }
         }
     }
+    plan_widget(APP_H - 126, &np, now, nt.kind, nt.kind == KIND_TIME ? nt.day : -1);
+    if (screen != S_NEW) return;
     if (button(12, APP_H - 30, 120, 20, T("Guardar", "Save"), B_MAIN)) {
         const char *err = 0;
         i64 c = 0, item = 0; int lk = CL_NONE;
+        Task probe; memset(&probe, 0, sizeof probe);
+        probe.kind = nt.kind; probe.due = nt.kind == KIND_TIME ? day_start_of(now) + (i64)nt.day * 86400 + 43200 : nt_due(now);
         if (!nt.title[0]) err = T("Ponle un nombre.", "Give it a name.");
         else if (nt.kind == KIND_DELIVER && parse_hhmm(nt.clock) < 0) err = T("La hora no se entiende. Usa algo como 23:59.", "I cannot read that time. Use something like 23:59.");
         else if (nt.kind == KIND_DELIVER && (nt.free == FREE_FILE || nt.free == FREE_COMMIT) && !nt.path[0]) err = nt.free == FREE_FILE ? T("Elige el archivo.", "Choose the file.") : T("Elige la carpeta.", "Choose the folder.");
         else if (nt.kind == KIND_DELIVER && nt.free == FREE_CANVAS && (lk = canvas_parse_link(nt.link, &c, &item)) == CL_NONE) err = T("Ese enlace no es de una tarea de Canvas.", "That link is not a Canvas assignment.");
         else if (nt.kind == KIND_DELIVER && nt.free == FREE_WITNESS && !M.s.witnesses) err = T("Agrega un testigo primero.", "Add a witness first.");
         else if (nt.kind == KIND_DELIVER && nt_due(now) < now) err = T("Esa hora ya pasó.", "That time has already passed.");
+        else err = plan_apply(&probe, &np, now);
         if (err) say(err);
         else {
             Task *t = task_add(&M);
             if (!t) { say(T("Ya tienes demasiadas tareas.", "You have too many tasks.")); return; }
             str_copy(t->title, nt.title, sizeof t->title);
             t->kind = nt.kind; t->created = now;
+            t->plan_at = probe.plan_at; t->block = probe.block;
             if (nt.kind == KIND_TIME) { t->free = FREE_TIMER; t->minutes = nt.minutes; t->due = day_start_of(now) + (i64)nt.day * 86400 + 43200; }
             else {
                 t->free = nt.free; t->due = nt_due(now);
@@ -724,11 +893,26 @@ static void settings_screen(i64 now) {
         if (a >= 0 && z >= 0 && (a != M.s.day_start || z != M.s.day_end)) { M.s.day_start = a; M.s.day_end = z >= 1440 ? 1439 : z; changed(); }
     } else { char s1[8], s2[8]; fmt_clock(M.s.day_start, s1); fmt_clock(M.s.day_end, s2); snprintf(b, sizeof b, T("%s a %s", "%s to %s"), s1, s2); label(30, y + 4, b, INK); }
     y += 22;
-    label(12, y, T("Las entregas empiezan a contar antes", "Deliveries start counting before"), MUTED); y += 12;
-    snprintf(b, sizeof b, M.s.lead_days == 1 ? T("1 día antes", "1 day before") : M.s.lead_days ? T("%d días antes", "%d days before") : T("el mismo día", "the same day"), M.s.lead_days);
-    int ld = M.s.lead_days;
-    if (stepper(12, y, 170, b, &ld, locked ? M.s.lead_days : 0, 7, 1)) { M.s.lead_days = ld; changed(); }
+    label(12, y, T("Lo que no planees empieza a tapar", "What you do not plan starts covering"), MUTED); y += 12;
+    snprintf(b, sizeof b, T("%d horas antes", "%d hours before"), M.s.net_hours);
+    int nh = M.s.net_hours;
+    if (stepper(12, y, 170, b, &nh, locked ? M.s.net_hours : 2, 72, 2)) { M.s.net_hours = nh; changed(); }
     y += 24;
+    // work blocks
+    hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+    label(12, y, T("Bloques de trabajo", "Work blocks"), MUTED); y += 14;
+    if (!M.s.blocks) y += wrap(12, y, APP_W - 24, T("Un rato para varias tareas, con descansos de por medio. El gato tapa en los turnos de trabajo y te deja libre en los descansos.", "A stretch of time for several tasks, with breaks in between. The cat covers in the work turns and leaves you alone in the breaks."), INK, 4) + 4;
+    for (int i = 0; i < M.s.blocks; i++) {
+        const Block *bk = &M.s.block[i];
+        char tb[200];
+        label(16, y, text_fit(block_title(bk), APP_W - 80, tb, sizeof tb), INK);
+        if (link_text(APP_W - 12 - text_w(T("Editar", "Edit")), y, T("Editar", "Edit"))) { block_load(bk->id, S_SETTINGS); go(S_BLOCK); return; }
+        y += 12;
+        block_words(bk, now, b, sizeof b);
+        y += wrap(16, y, APP_W - 28, b, MUTED, 2) + 4;
+    }
+    if (M.s.blocks < BLOCKS_MAX && button(12, y, 110, 18, T("Nuevo bloque", "New block"), B_PLAIN)) { block_load(0, S_SETTINGS); go(S_BLOCK); return; }
+    y += 28;
     if (locked) { y += wrap(12, y, APP_W - 24, T("Mientras el gato está echado no puedes quitar apps, testigos ni acortar el horario.", "While the cat is lying down you cannot remove apps or witnesses or shorten its hours."), ACCENT, 3) + 4; }
     // apps
     hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
@@ -1007,6 +1191,141 @@ static void welcome_screen(i64 now) {
     } else if (button(APP_W - 80, APP_H - 27, 68, 20, T("Empezar", "Start"), B_MAIN)) { changed(); go(S_HOME); }
 }
 
+static void plan_screen(i64 now) {
+    Task *t = task_find(&M, open_task);
+    if (!t || t->state != ST_PENDING) { go(S_HOME); return; }
+    title_bar(T("Cuándo la haces", "When you will do it"));
+    char w[64], b[200];
+    int y = 40;
+    y += wrap(12, y, APP_W - 24, t->title, INK, 2) + 2;
+    if (t->kind == KIND_TIME) { fmt_day(t->due, now, w, sizeof w); snprintf(b, sizeof b, T("%d min de enfoque · %s", "%d min of focus · %s"), t->minutes, w); }
+    else { fmt_when(t->due, now, w, sizeof w); snprintf(b, sizeof b, T("Se entrega %s", "Due %s"), w); }
+    y += wrap(12, y, APP_W - 24, b, MUTED, 2) + 10;
+    if (task_counts(&M, t, now)) {
+        wrap(12, y, APP_W - 24, T("El gato ya está tapando por esta tarea, así que ahora no se puede mover. Cuando la acabes, se va.", "The cat is already covering for this task, so it cannot be moved now. Once you finish it, the cat leaves."), ACCENT, 4);
+        return;
+    }
+    plan_widget(y, &np, now, t->kind, t->kind == KIND_TIME ? days_apart(now, t->due) : -1);
+    if (screen != S_PLAN) return;
+    if (button(12, APP_H - 30, 120, 20, T("Guardar", "Save"), B_MAIN)) {
+        const char *e = plan_apply(t, &np, now);
+        if (e) say(e); else { changed(); go(S_TASK); }
+    }
+}
+
+static void block_screen(i64 now) {
+    Block *cur = block_find(&M.s, bz.id);
+    bool busy = cur && block_working(&M, now) == cur;     // in a work turn: it stays as it is until the break
+    if (hit(0, 32, APP_W, APP_H - 66)) ui.scroll -= ui.in->wheel * 30;
+    if (ui.scroll > content_h - (APP_H - 34) + 10) ui.scroll = content_h - (APP_H - 34) + 10;
+    if (ui.scroll < 0) ui.scroll = 0;
+    char b[200];
+    int y = 40;
+    if (busy) y += wrap(12, y, APP_W - 24, T("Ahora es turno de trabajo en este bloque. Podrás cambiarlo en el descanso o cuando termine.", "It is a work turn in this block now. You can change it in the break or once it ends."), ACCENT, 3) + 6;
+    label(12, y, T("Nombre", "Name"), MUTED); y += 12;
+    field(60, 12, y, APP_W - 24, bz.name, sizeof bz.name, T("Tarde de estudio", "Study afternoon"), false); y += 22;
+    label(12, y, T("Cuándo", "When"), MUTED); y += 12;
+    const char *how[] = { T("Cada semana", "Every week"), T("Una vez", "Just once") };
+    chips(12, y, how, 2, &bz.once); y += 20;
+    if (!bz.once) {
+        static const char *lES[] = { "D", "L", "M", "M", "J", "V", "S" }, *lEN[] = { "S", "M", "T", "W", "T", "F", "S" };
+        for (int k = 0; k < 7; k++) {
+            int i = (k + 1) % 7, x = 12 + k * 34;
+            bool on = (bz.days >> i) & 1, over = hit(x, y, 30, 15);
+            if (over) ui.hand = true;
+            box(ui.c, x, y - ui.scroll, 30, 15, on ? INK : over ? WHITE : CREAM, INK);
+            if (!on) rect(ui.c, x + 1, y - ui.scroll + 12, 28, 2, SHADOW);
+            const char *l = es() ? lES[i] : lEN[i];
+            text(ui.c, l, x + (30 - text_w(l)) / 2, y - ui.scroll + 3, on ? CREAM : INK);
+            if (over && ui.in->pressed) bz.days ^= 1 << i;
+        }
+    } else {
+        char d[48]; fmt_day(day_start_of(now) + (i64)bz.day * 86400 + 43200, now, d, sizeof d);
+        stepper(12, y, 170, d, &bz.day, 0, 120, 1);
+    }
+    y += 22;
+    {
+        int fx = 18 + text_w(T("de", "from")), tx = fx + 58;
+        label(12, y + 4, T("de", "from"), INK);
+        field(61, fx, y, 50, bz.start, sizeof bz.start, "16:00", false);
+        label(tx, y + 4, T("a", "to"), INK);
+        field(62, tx + text_w(T("a", "to")) + 6, y, 50, bz.end, sizeof bz.end, "19:00", false);
+    }
+    y += 24;
+    label(12, y, T("Trabajo", "Work"), MUTED); label(160, y, T("Descanso", "Break"), MUTED); y += 12;
+    snprintf(b, sizeof b, "%d min", bz.work);
+    stepper(12, y, 130, b, &bz.work, 10, 180, 5);
+    if (bz.rest) snprintf(b, sizeof b, "%d min", bz.rest); else str_copy(b, T("sin descanso", "no break"), sizeof b);
+    stepper(160, y, 130, b, &bz.rest, 0, 60, 5);
+    y += 22;
+    int a = parse_hhmm(bz.start), z = parse_hhmm(bz.end);
+    if (a >= 0 && z > a) {
+        int len = z - a, cyc = bz.work + bz.rest, turns = len / cyc + (len % cyc > 0);
+        if (!bz.rest) str_copy(b, T("El gato tapa todo el bloque mientras quede algo pendiente en él.", "The cat covers the whole block while something in it is pending."), sizeof b);
+        else snprintf(b, sizeof b, turns == 1 ? T("Cabe 1 turno de trabajo. En los descansos el gato te deja libre.", "1 work turn fits. In the breaks the cat leaves you alone.")
+                                              : T("Caben %d turnos de trabajo. En los descansos el gato te deja libre.", "%d work turns fit. In the breaks the cat leaves you alone."), turns);
+        y += wrap(12, y, APP_W - 24, b, MUTED, 3) + 6;
+    }
+    hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+    label(12, y, T("Tareas en este bloque", "Tasks in this block"), MUTED); y += 14;
+    int shown = 0;
+    for (int i = 0; i < M.n; i++) {
+        Task *t = &M.t[i];
+        if (t->state != ST_PENDING) continue;
+        bool locked = task_counts(&M, t, now) && !busy, v = bz_has(t->id);
+        char tbuf[200];
+        const char *tb = text_fit(t->title[0] ? t->title : T("(sin título)", "(untitled)"), APP_W - 60, tbuf, sizeof tbuf);
+        if (locked || busy) {
+            box(ui.c, 12, y - ui.scroll, 10, 10, v ? MUTED : FIELD, MUTED);
+            text(ui.c, tb, 27, y + 1 - ui.scroll, MUTED);
+            if (locked && !busy) { y += 12; label(27, y, T("El gato ya tapa por esta: no se puede mover.", "The cat already covers for this one: it stays."), MUTED); }
+        } else if (toggle(12, y, tb, &v)) bz_set(t->id, v);
+        y += 16; shown++;
+    }
+    if (!shown) y += wrap(12, y, APP_W - 24, T("No tienes tareas pendientes. Puedes guardar el bloque y elegirlo después al crear una tarea.", "You have no pending tasks. You can save the block and pick it later when you make a task."), MUTED, 3);
+    y += 10;
+    content_h = y;
+    int sc = ui.scroll; ui.scroll = 0;
+    paper(ui.c, 0, 38); title_bar(bz.id ? T("Bloque de trabajo", "Work block") : T("Nuevo bloque", "New block"));
+    footer();
+    if (busy) { ui.scroll = sc; return; }
+    if (button(8, APP_H - 27, 100, 20, T("Guardar", "Save"), B_MAIN)) {
+        const char *err = 0;
+        if (a < 0 || z < 0) err = T("Las horas no se entienden. Usa algo como 16:00.", "I cannot read those times. Use something like 4:00 pm.");
+        else if (z <= a) err = T("El bloque tiene que terminar después de empezar, el mismo día.", "The block has to end after it starts, on the same day.");
+        else if (!bz.once && !bz.days) err = T("Elige al menos un día.", "Pick at least one day.");
+        else if (bz.once && bz.day == 0) { When w = when_of(now); if (z <= w.h * 60 + w.mi) err = T("Esa hora de hoy ya pasó.", "That time today has already passed."); }
+        Block *k = 0;
+        if (!err && !(k = cur ? cur : block_add(&M.s))) err = T("Ya tienes demasiados bloques.", "You have too many blocks.");
+        if (err) say(err);
+        else {
+            str_copy(k->name, bz.name, sizeof k->name);
+            k->days = bz.once ? 0 : bz.days;
+            k->date = bz.once ? day_key(day_start_of(now) + (i64)bz.day * 86400 + 43200) : 0;
+            k->start = a; k->end = z > 1440 ? 1440 : z; k->work = bz.work; k->rest = bz.rest;
+            for (int i = 0; i < M.n; i++) {
+                Task *t = &M.t[i];
+                if (t->state != ST_PENDING || task_counts(&M, t, now)) continue;
+                if (bz_has(t->id)) { t->block = k->id; t->plan_at = 0; }
+                else if (t->block == k->id) t->block = 0;
+            }
+            changed();
+            int id = k->id, back = bz.back;
+            if (back == S_NEW) nt_keep = true;
+            go(back);
+            if (back == S_NEW || back == S_PLAN) { np.mode = PLAN_BLOCK; np.block = id; }
+        }
+    }
+    if (cur) {
+        const char *lab = confirm_delete == -cur->id ? T("Toca otra vez para borrarlo", "Tap again to delete it") : T("Borrar bloque", "Delete block");
+        if (link_text(APP_W - 10 - text_w(lab), APP_H - 20, lab)) {
+            if (confirm_delete != -cur->id) confirm_delete = -cur->id;
+            else { block_remove(&M, cur->id); changed(); go(bz.back); }
+        }
+    }
+    ui.scroll = sc;
+}
+
 bool app_frame(Canvas *c, const Input *in) {
     i64 now = plat_now();
     ui_begin(c, in);
@@ -1025,6 +1344,8 @@ bool app_frame(Canvas *c, const Input *in) {
     case S_EXIT: exit_screen(); break;
     case S_LUNA: luna_screen(); break;
     case S_WELCOME: welcome_screen(now); break;
+    case S_PLAN: plan_screen(now); break;
+    case S_BLOCK: block_screen(now); break;
     }
     (void)sc;
     if (msg[0] && (int32_t)(msg_until - plat_ticks()) > 0) {
@@ -1043,6 +1364,7 @@ void app_debug_screen(int s, int task) { open_task = task; go(s); }
 void app_debug_witness(const char *name) { go(S_WITNESS); str_copy(wz.name, name, sizeof wz.name); str_copy(wz.secret, "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", sizeof wz.secret); wz.stage = 1; }
 Model *app_debug_model(void) { return &M; }
 void app_debug_welcome(int step) { go(S_WELCOME); wel = step; }
+void app_debug_block(int id) { block_load(id, S_SETTINGS); go(S_BLOCK); }
 
 void app_chosen(int purpose, const char *path) {
     if (!path || !path[0]) return;

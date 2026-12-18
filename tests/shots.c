@@ -41,6 +41,7 @@ void app_debug_screen(int s, int task);
 void app_debug_witness(const char *name);
 Model *app_debug_model(void);
 void app_debug_welcome(int step);
+void app_debug_block(int id);
 
 static void save(const Canvas *c, const char *name, int S) {
     char p[300]; snprintf(p, sizeof p, "build/shots/%s.ppm", name);
@@ -77,6 +78,11 @@ int main(void) {
     t->due = time_of(2027, 1, 12, 23, 59, 0); str_copy(t->path, "C:\\Users\\dani\\Documents\\reporte.docx", PATH_MAX_NM); t->created = fake_now - 86400 * 3;
     t = task_add(m); str_copy(t->title, "Quiz 3: derivadas · Cálculo", TITLE_MAX); t->kind = KIND_DELIVER; t->free = FREE_CANVAS;
     t->due = time_of(2027, 1, 11, 23, 59, 0); t->state = ST_DONE; t->how = HOW_CANVAS; t->done_at = fake_now - 3600;
+    // planned: the essay today at 5, the project in a work block on weekdays
+    task_find(m, 3)->plan_at = time_of(2027, 1, 13, 17, 0, 0);
+    Block *bk = block_add(&m->s); str_copy(bk->name, "Tarde de estudio", sizeof bk->name);
+    bk->days = 0x3E; bk->start = 16 * 60; bk->end = 19 * 60; bk->work = 50; bk->rest = 10;
+    task_find(m, 4)->block = bk->id;
 
     Canvas c = canvas_new(APP_W, APP_H);
     Input in = none();
@@ -121,6 +127,26 @@ int main(void) {
             app_debug_welcome(w); app_frame(&c, &in); app_frame(&c, &in);
             snprintf(n, sizeof n, "18-guia-%d-%s", w + 1, sfx); save(&c, n, 2);
         }
+        // planning a task, and the work blocks
+        app_debug_screen(10, 3); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "19-planear-%s", sfx); save(&c, n, 2);
+        app_debug_screen(10, 4); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "19-planear-bloque-%s", sfx); save(&c, n, 2);
+        app_debug_block(1); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "20-bloque-%s", sfx); save(&c, n, 2);
+        i64 keep = fake_now;
+        fake_now = time_of(2027, 1, 13, 16, 10, 0);
+        app_debug_screen(0, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "21-turno-%s", sfx); save(&c, n, 2);
+        fake_now = time_of(2027, 1, 13, 16, 55, 0);
+        Task *ens = task_find(m, 1); int st = ens->state; ens->state = ST_DONE;      // so only the block is left to cover
+        Task *rep = task_find(m, 5); int st5 = rep->state; rep->state = ST_DONE;
+        Task *lee = task_find(m, 2); int st2 = lee->state; lee->state = ST_DONE;
+        Task *can = task_find(m, 3); int st3 = can->state; can->state = ST_DONE;
+        app_debug_screen(0, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "22-descanso-%s", sfx); save(&c, n, 2);
+        ens->state = st; rep->state = st5; lee->state = st2; can->state = st3;
+        fake_now = keep;
     }
     int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY };
     for (int wi = 0; wi < 5; wi++) {

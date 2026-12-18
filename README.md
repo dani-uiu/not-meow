@@ -20,6 +20,16 @@ Each task says how it counts as done:
 
 There is an emergency exit too. It asks you to wait a minute, then the cat takes an hour off and your streak starts over.
 
+## When the cat covers
+
+Having something due in two days doesn't mean you'll do it now, so you choose when each task starts counting:
+
+- **At a time**: "I'll do it Tuesday at 5". The cat lies down from then until you finish it.
+- **In a work block**: a stretch of time with several tasks in it, like weekdays from 4 to 7, in turns of 50 minutes with 10-minute breaks. The cat covers in the work turns and leaves you alone in the breaks. A block works even outside the cat's usual hours, since you chose it.
+- **Not planned**: a delivery only counts in its last 12 hours (you can change that in Settings). A focus block counts all of its day.
+
+Once a task is counting, you can't move it to later.
+
 ## Cats
 
 Misifus, Triki and Dami. There is a fourth one if you keep it up for a week.

@@ -58,14 +58,19 @@ static void test_rules(void) {
     Task *t = task_add(&m);
     t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = now; t->due = at(2027, 1, 15, 23, 59);
     CHECK(!task_counts(&m, t, now));                       // due Friday, it is Monday
-    CHECK(task_counts(&m, t, at(2027, 1, 13, 0, 0)));      // two days before
+    CHECK(!task_counts(&m, t, at(2027, 1, 15, 11, 58)));   // nobody planned it: only its last 12 hours count
+    CHECK(task_counts(&m, t, at(2027, 1, 15, 11, 59)));
+    CHECK(task_from(&m, t) == at(2027, 1, 15, 11, 59));
+    t->plan_at = at(2027, 1, 13, 7, 0);                    // "I'll do it Wednesday at 7"
+    CHECK(!task_counts(&m, t, at(2027, 1, 13, 6, 59)) && task_counts(&m, t, at(2027, 1, 13, 7, 0)));
+    CHECK(task_from(&m, t) == at(2027, 1, 13, 7, 0));
     CHECK(!should_block(&m, at(2027, 1, 13, 7, 59)));      // before the day starts
     CHECK(should_block(&m, at(2027, 1, 13, 8, 0)));
     CHECK(!should_block(&m, at(2027, 1, 13, 21, 30)));     // after 9:30 PM
-    m.s.lead_days = 0;
-    CHECK(!task_counts(&m, t, at(2027, 1, 14, 23, 0)));
-    CHECK(task_counts(&m, t, at(2027, 1, 15, 0, 0)));
-    m.s.lead_days = 2;
+    m.s.net_hours = 36;
+    t->plan_at = 0;
+    CHECK(!task_counts(&m, t, at(2027, 1, 14, 11, 58)) && task_counts(&m, t, at(2027, 1, 14, 11, 59)));
+    t->plan_at = at(2027, 1, 13, 7, 0); m.s.net_hours = 12;
     // a time task belongs to its day and is done by its timer
     Task *f = task_add(&m);
     f->kind = KIND_TIME; f->free = FREE_TIMER; f->minutes = 25; f->due = now; f->created = now;
@@ -90,6 +95,67 @@ static void test_rules(void) {
     CHECK(in_hours(&s, at(2027, 1, 13, 23, 0)) && in_hours(&s, at(2027, 1, 14, 1, 0)) && !in_hours(&s, at(2027, 1, 14, 12, 0)));
     CHECK(parse_hhmm("9:30") == 570 && parse_hhmm("21:05") == 1265 && parse_hhmm("9 pm") == 1260 && parse_hhmm("12am") == 0);
     CHECK(parse_hhmm("25:00") < 0 && parse_hhmm("9:3") < 0 && parse_hhmm("") < 0 && parse_hhmm("24:00") == 1440);
+}
+
+static void test_blocks(void) {
+    Model m; model_defaults(&m);
+    str_copy(m.s.app[0].id, "notepad.exe", sizeof m.s.app[0].id); m.s.apps = 1;
+    // Tuesdays and Thursdays, 4 to 7 PM, 50 minutes of work and 10 of rest
+    Block *b = block_add(&m.s);
+    CHECK(b && b->id == 1);
+    str_copy(b->name, "Tarde de estudio", sizeof b->name);
+    b->days = (1 << 2) | (1 << 4); b->start = 16 * 60; b->end = 19 * 60; b->work = 50; b->rest = 10;
+    i64 until = 0;
+    CHECK(block_phase(b, at(2027, 1, 12, 15, 59), 0) == PH_OUT);          // Tuesday, before
+    CHECK(block_phase(b, at(2027, 1, 12, 16, 0), &until) == PH_WORK && until == at(2027, 1, 12, 16, 50));
+    CHECK(block_phase(b, at(2027, 1, 12, 16, 50), &until) == PH_REST && until == at(2027, 1, 12, 17, 0));
+    CHECK(block_phase(b, at(2027, 1, 12, 17, 0), 0) == PH_WORK);
+    CHECK(block_phase(b, at(2027, 1, 12, 18, 55), &until) == PH_REST && until == at(2027, 1, 12, 19, 0));
+    CHECK(block_phase(b, at(2027, 1, 12, 19, 0), 0) == PH_OUT);
+    CHECK(block_phase(b, at(2027, 1, 13, 16, 30), 0) == PH_OUT);          // Wednesday is not one of its days
+    CHECK(block_ahead(b, at(2027, 1, 12, 20, 0), at(2027, 1, 14, 16, 1)) && !block_ahead(b, at(2027, 1, 12, 20, 0), at(2027, 1, 14, 16, 0)));
+    // two tasks in it
+    Task *a = task_add(&m), *c = task_add(&m);
+    a->kind = KIND_DELIVER; a->free = FREE_FILE; a->due = at(2027, 1, 15, 23, 59); a->block = 1;
+    c->kind = KIND_DELIVER; c->free = FREE_FILE; c->due = at(2027, 1, 15, 23, 59); c->block = 1;
+    CHECK(task_from(&m, a) == 0);
+    CHECK(!task_counts(&m, a, at(2027, 1, 12, 15, 0)) && task_counts(&m, a, at(2027, 1, 12, 16, 10)));
+    CHECK(should_block(&m, at(2027, 1, 12, 16, 10)) && !should_block(&m, at(2027, 1, 12, 16, 55)));   // the break is free
+    CHECK(block_working(&m, at(2027, 1, 12, 16, 10)) == b && block_resting(&m, at(2027, 1, 12, 16, 55), &until) == b);
+    CHECK(!task_counts(&m, a, at(2027, 1, 15, 11, 58)));                    // Friday: no block left, nothing until the net
+    CHECK(task_counts(&m, a, at(2027, 1, 15, 11, 59)));
+    // a block outside your hours still counts: you chose it
+    b->start = 22 * 60; b->end = 23 * 60;
+    CHECK(should_block(&m, at(2027, 1, 12, 22, 10)));
+    b->start = 16 * 60; b->end = 19 * 60;
+    // once its tasks are done, the block leaves you alone
+    a->state = c->state = ST_DONE;
+    CHECK(!block_working(&m, at(2027, 1, 12, 16, 10)) && !should_block(&m, at(2027, 1, 12, 16, 10)));
+    a->state = ST_PENDING;
+    // no breaks
+    b->rest = 0;
+    CHECK(block_phase(b, at(2027, 1, 12, 18, 59), &until) == PH_WORK && until == at(2027, 1, 12, 19, 0));
+    b->rest = 10;
+    // only once
+    Block *once = block_add(&m.s);
+    once->date = 20270113; once->days = 0; once->start = 9 * 60; once->end = 10 * 60; once->work = 25; once->rest = 5;
+    CHECK(block_phase(once, at(2027, 1, 13, 9, 26), 0) == PH_REST && block_phase(once, at(2027, 1, 20, 9, 10), 0) == PH_OUT);
+    // a time task in a block that already ended today falls back to its day
+    Task *f = task_add(&m);
+    f->kind = KIND_TIME; f->free = FREE_TIMER; f->minutes = 25; f->due = at(2027, 1, 13, 12, 0); f->block = once->id;
+    CHECK(!task_counts(&m, f, at(2027, 1, 13, 8, 0)) && task_counts(&m, f, at(2027, 1, 13, 9, 5)) && task_counts(&m, f, at(2027, 1, 13, 10, 30)));
+    // saving keeps everything; removing a block frees its tasks
+    a->plan_at = 0; c->plan_at = at(2027, 1, 14, 17, 30); c->block = 0; c->state = ST_PENDING;
+    char *txt = model_write(&m);
+    Model r; model_read(&r, txt); free(txt);
+    CHECK(r.s.blocks == 2 && r.s.block[0].id == 1 && !strcmp(r.s.block[0].name, "Tarde de estudio") && r.s.block[0].days == ((1 << 2) | (1 << 4)));
+    CHECK(r.s.block[1].date == 20270113 && r.s.block[1].work == 25 && r.s.block[1].rest == 5 && r.s.next_block == 3);
+    CHECK(r.t[0].block == 1 && r.t[1].plan_at == at(2027, 1, 14, 17, 30) && r.s.net_hours == 12);
+    block_remove(&r, 1);
+    CHECK(r.s.blocks == 1 && r.t[0].block == 0 && block_find(&r.s, 1) == 0);
+    // a hand edit that points at a block that is gone
+    Model h; model_read(&h, "[settings]\nnet_hours=999\n[task]\nid=4\nkind=1\nblock=9\n");
+    CHECK(h.s.net_hours == 12 && h.t[0].block == 0);
 }
 
 static void test_streak(void) {
@@ -314,7 +380,7 @@ static void test_bridge(void) {
     char js[4096];
     CHECK(!should_block_sites(&m, now));
     Task *t = task_add(&m);
-    t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = now; t->due = at(2027, 1, 15, 23, 59);
+    t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = now; t->due = at(2027, 1, 13, 20, 0);
     str_copy(t->title, "Ensayo \"final\"", sizeof t->title);
     CHECK(should_block_sites(&m, now));                      // websites do not need a forbidden app
     CHECK(!should_block(&m, now));
@@ -370,7 +436,7 @@ static void test_bridge(void) {
 
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
-    test_totp(); test_rules(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge();
+    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

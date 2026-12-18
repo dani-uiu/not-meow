@@ -6,7 +6,9 @@
 #include <string.h>
 
 bool should_block_sites(const Model *m, i64 now) {
-    return now >= m->s.pause_until && in_hours(&m->s, now) && pending_now(m, now) > 0;
+    if (now < m->s.pause_until) return false;
+    if (block_working(m, now)) return true;
+    return in_hours(&m->s, now) && pending_now(m, now) > 0;
 }
 
 // ---- writing JSON ---------------------------------------------------------------------

@@ -32,7 +32,23 @@ typedef struct {
     int witness_wait;          // minutes before the cat gives up waiting for the witness
     i64 witness_asked;         // 0 until you ask
     char source[96];           // "canvas:123:456", "ical:<uid>@<yyyymmdd>" or ""
+    i64 plan_at;               // when you plan to do it; 0: not planned
+    int block;                 // the work block it belongs to (its id); 0: none
 } Task;
+
+// A work block: a stretch of time with some tasks in it. It works in turns:
+// work minutes, then a break, then work again. The cat covers in the work turns
+// while one of its tasks is pending, and leaves you alone in the breaks.
+#define BLOCKS_MAX 12
+typedef struct {
+    int id;
+    char name[40];
+    int days;                  // weekly: bit 0 Sunday ... bit 6 Saturday
+    int date;                  // only once, that day (yyyymmdd); then days is 0
+    int start, end;            // minutes after midnight, the same day, start < end
+    int work, rest;            // minutes of each turn; rest 0: no breaks
+} Block;
+enum { PH_OUT, PH_WORK, PH_REST };
 
 #define WITNESS_MAX 8
 typedef struct { char name[48]; char secret[40]; } Witness;   // secret in base32
@@ -43,7 +59,7 @@ typedef struct { char id[160]; char name[80]; } AppRef;      // id: exe name on 
 typedef struct {
     int who;                   // WHO_* (Luna only once unlocked)
     int day_start, day_end;    // minutes after midnight; the cat only works inside
-    int lead_days;             // delivery tasks start counting this many days before they are due
+    int net_hours;             // deliveries nobody planned start counting this many hours before they are due
     AppRef app[APPS_MAX]; int apps;
     char canvas_url[URL_MAX];  // https://school.instructure.com
     char canvas_token[200];
@@ -57,6 +73,7 @@ typedef struct {
     i64 pause_until;           // after an emergency exit the cat steps aside until then
     bool canvas_import;        // bring Canvas assignments in by themselves
     bool autostart;            // open when you sign in
+    Block block[BLOCKS_MAX]; int blocks; int next_block;
 } Settings;
 
 #define TASKS_MAX 200
@@ -80,7 +97,25 @@ Task *task_find(Model *m, int id);
 void task_remove(Model *m, int id);
 Task *task_by_source(Model *m, const char *source);
 
+// Blocks. Which turn a block is in at time now; *until gets when that turn ends.
+int block_phase(const Block *b, i64 now, i64 *until);
+// Is there any work time of this block left between from and to?
+bool block_ahead(const Block *b, i64 from, i64 to);
+Block *block_find(const Settings *s, int id);
+Block *block_add(Settings *s);                              // zeroed, with an id; null when full
+void block_remove(Model *m, int id);                        // its tasks go back to unplanned
+// A block that is in a work turn now with something pending in it (null: none).
+const Block *block_working(const Model *m, i64 now);
+// A block that is in a break now with something still pending in it (null: none).
+const Block *block_resting(const Model *m, i64 now, i64 *until);
+// From when does this task count? (0: it will not count by itself, it waits for its block)
+i64 task_from(const Model *m, const Task *t);
+
 // Does this task keep the cat on your apps right now?
+// Planned: from its planned time. In a block: in the block's work turns.
+// Neither: a delivery counts only in its last hours (Settings.net_hours), a
+// time task all of its day. A block with no work time left before the task is
+// due falls back to that net, so nothing is forgotten.
 bool task_counts(const Model *m, const Task *t, i64 now);
 // How many tasks count right now (pending and due soon enough).
 int pending_now(const Model *m, i64 now);
