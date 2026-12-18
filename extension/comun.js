@@ -40,7 +40,7 @@ var NM = (() => {
       // la ventanita
       conectada: 'Conectada con Not Meow',
       sinApp: 'Not Meow está cerrado en tu computadora. Ábrelo para que el gato cuide estos sitios.',
-      sinHost: 'No encuentro Not Meow en tu computadora. Instálalo y ábrelo una vez; después vuelve a abrir esta ventanita.',
+      sinHost: 'Not Meow no aparece en tu computadora. Instálalo y ábrelo una vez; después vuelve a abrir esta ventanita.',
       tapando: n => n === 1 ? 'El gato está tapando: tienes una tarea pendiente.' : `El gato está tapando: tienes ${n} tareas pendientes.`,
       libre: 'Libre por ahora: no tienes tareas que cuenten.',
       fuera: 'Fuera de tu horario: el gato descansa.',
@@ -62,7 +62,7 @@ var NM = (() => {
       cerrar: 'Close tab',
       conectada: 'Connected to Not Meow',
       sinApp: 'Not Meow is closed on your computer. Open it so the cat looks after these sites.',
-      sinHost: 'I can\u2019t find Not Meow on your computer. Install it and open it once, then open this window again.',
+      sinHost: 'Not Meow doesn\u2019t show up on your computer. Install it and open it once, then open this window again.',
       tapando: n => n === 1 ? 'The cat is covering: you have one task to do.' : `The cat is covering: you have ${n} tasks to do.`,
       libre: 'Free for now: no tasks count yet.',
       fuera: 'Outside your hours: the cat is resting.',

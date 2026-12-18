@@ -431,7 +431,7 @@ static i64 plan_time(const Plan *p, i64 now) {          // -1 when the time cann
 static const char *plan_apply(Task *t, const Plan *p, i64 now) {
     if (p->mode == PLAN_TIME) {
         i64 at = plan_time(p, now);
-        if (at < 0) return T("La hora no se entiende. Usa algo como 17:00.", "I cannot read that time. Use something like 5:00 pm.");
+        if (at < 0) return T("La hora no se entiende. Usa algo como 17:00.", "That time is not valid. Use something like 5:00 pm.");
         if (t->kind == KIND_DELIVER && at >= t->due) return T("Esa hora es después de la entrega.", "That is after it is due.");
         t->plan_at = at; t->block = 0;
     } else if (p->mode == PLAN_BLOCK) {
@@ -661,18 +661,18 @@ static void task_screen(i64 now) {
         y += wrap(12, y, APP_W - 24, t->path, MUTED, 3) + 8;
         if (button(12, y, 110, 18, T("Revisar ahora", "Check now"), B_PLAIN)) {
             if (check_local(t, now)) changed();
-            else say(t->free == FREE_FILE ? T("Todavía no lo veo guardado después de crear la tarea.", "I do not see it saved since you made the task.")
-                                          : T("Todavía no veo un commit nuevo ahí.", "I do not see a new commit there yet."));
+            else say(t->free == FREE_FILE ? T("Todavía no aparece guardado después de crear la tarea.", "It has not been saved since you made the task.")
+                                          : T("Todavía no hay un commit nuevo ahí.", "There is no new commit there yet."));
         }
         break;
     }
     case FREE_CANVAS: {
         if (!canvas_ready()) {
-            y += wrap(12, y, APP_W - 24, T("Conecta tu Canvas en Ajustes para que pueda revisar esta entrega.", "Connect your Canvas in Settings so I can check this one."), INK, 3) + 6;
+            y += wrap(12, y, APP_W - 24, T("Conecta tu Canvas en Ajustes para que Not Meow pueda revisar esta entrega.", "Connect your Canvas in Settings so Not Meow can check this one."), INK, 3) + 6;
             if (button(12, y, 110, 18, T("Ir a Ajustes", "Go to Settings"), B_PLAIN)) go(S_SETTINGS);
             break;
         }
-        y += wrap(12, y, APP_W - 24, T("Cuando la entregues en Canvas, el gato se va solo. Reviso cada pocos minutos.", "Once you hand it in on Canvas, the cat leaves by itself. I check every few minutes."), INK, 3) + 4;
+        y += wrap(12, y, APP_W - 24, T("Cuando la entregues en Canvas, el gato se va solo. Not Meow revisa cada pocos minutos.", "Once you hand it in on Canvas, the cat leaves by itself. Not Meow checks every few minutes."), INK, 3) + 4;
         Seen *s = seen_of(t->id);
         if (s) {
             int ago = (int)((now - s->at) / 60);
@@ -794,7 +794,7 @@ static void new_screen(i64 now) {
         Task probe; memset(&probe, 0, sizeof probe);
         probe.kind = nt.kind; probe.due = nt.kind == KIND_TIME ? day_start_of(now) + (i64)nt.day * 86400 + 43200 : nt_due(now);
         if (!nt.title[0]) err = T("Ponle un nombre.", "Give it a name.");
-        else if (nt.kind == KIND_DELIVER && parse_hhmm(nt.clock) < 0) err = T("La hora no se entiende. Usa algo como 23:59.", "I cannot read that time. Use something like 23:59.");
+        else if (nt.kind == KIND_DELIVER && parse_hhmm(nt.clock) < 0) err = T("La hora no se entiende. Usa algo como 23:59.", "That time is not valid. Use something like 23:59.");
         else if (nt.kind == KIND_DELIVER && (nt.free == FREE_FILE || nt.free == FREE_COMMIT) && !nt.path[0]) err = nt.free == FREE_FILE ? T("Elige el archivo.", "Choose the file.") : T("Elige la carpeta.", "Choose the folder.");
         else if (nt.kind == KIND_DELIVER && nt.free == FREE_CANVAS && (lk = canvas_parse_link(nt.link, &c, &item)) == CL_NONE) err = T("Ese enlace no es de una tarea de Canvas.", "That link is not a Canvas assignment.");
         else if (nt.kind == KIND_DELIVER && nt.free == FREE_WITNESS && !M.s.witnesses) err = T("Agrega un testigo primero.", "Add a witness first.");
@@ -1005,7 +1005,7 @@ static void apps_screen(void) {
         if (have) label(APP_W - 70, ry + 4, T("Agregada", "Added"), GOOD);
         else if (M.s.apps < APPS_MAX && button(APP_W - 80, ry, 68, 16, T("Agregar", "Add"), B_PLAIN)) { M.s.app[M.s.apps++] = running[i]; changed(); }
     }
-    if (!nrunning) label(16, top + 4, T("No encontré apps abiertas.", "I did not find any open apps."), MUTED);
+    if (!nrunning) label(16, top + 4, T("No hay apps abiertas.", "There are no open apps."), MUTED);
     int s = ui.scroll; ui.scroll = 0;
     footer();
     if (button(12, APP_H - 27, 140, 20, T("Buscar el programa...", "Find the program..."), B_PLAIN)) plat_choose_path(P_APP, false);
@@ -1113,9 +1113,9 @@ static void welcome_screen(i64 now) {
     label(APP_W - 12 - text_w(b), 12, b, MUTED);
     int y = 42;
     if (wel == 0) {
-        text(ui.c, T("Hola. Me echo sobre lo que te distrae.", "Hi. I lie down on what distracts you."), 12, y, INK); y += 16;
-        y += wrap(12, y, APP_W - 24, T("Mientras tengas pendientes, me acuesto encima de las apps y páginas que elijas. Cuando terminas, me voy solo. ¿Quién quieres que sea?",
-                                       "While you have things to do, I lie on the apps and websites you pick. When you finish, I leave on my own. Who do you want me to be?"), MUTED, 5) + 8;
+        text(ui.c, T("Un gato que tapa lo que te distrae.", "A cat that covers what distracts you."), 12, y, INK); y += 16;
+        y += wrap(12, y, APP_W - 24, T("Mientras tengas pendientes, el gato se echa encima de las apps y páginas que elijas. Cuando terminas, se va solo. Elige tu gato.",
+                                       "While you have things to do, the cat lies on the apps and websites you pick. When you finish, it leaves by itself. Pick your cat."), MUTED, 5) + 8;
         static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_LUNA };
         static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly" };
         int cats = M.s.luna ? 6 : 5;
@@ -1128,9 +1128,9 @@ static void welcome_screen(i64 now) {
             label(x + (44 - text_w(names[who])) / 2, y + 48, names[who], who == M.s.who ? INK : MUTED);
         }
     } else if (wel == 1) {
-        text(ui.c, T("¿Sobre qué apps me echo?", "Which apps do I lie on?"), 12, y, INK); y += 16;
-        y += wrap(12, y, APP_W - 24, T("Abre las apps que te distraen (juegos, redes, video) y elígelas de la lista. Puedes cambiarlas después en Ajustes, menos mientras estoy echado.",
-                                       "Open the apps that distract you (games, social, video) and pick them from the list. You can change them later in Settings, except while I am lying down."), MUTED, 5) + 8;
+        text(ui.c, T("¿Qué apps tapa el gato?", "Which apps does the cat cover?"), 12, y, INK); y += 16;
+        y += wrap(12, y, APP_W - 24, T("Abre las apps que te distraen (juegos, redes, video) y elígelas de la lista. Puedes cambiarlas después en Ajustes, menos mientras el gato esté echado.",
+                                       "Open the apps that distract you (games, social, video) and pick them from the list. You can change them later in Settings, except while the cat is lying down."), MUTED, 5) + 8;
         if (!M.s.apps) { label(14, y, T("Todavía ninguna.", "None yet."), INK); y += 14; }
         for (int i = 0; i < M.s.apps && i < 6; i++) { label(16, y, M.s.app[i].name[0] ? M.s.app[i].name : M.s.app[i].id, INK); y += 14; }
         if (M.s.apps > 6) { snprintf(b, sizeof b, T("y %d más", "and %d more"), M.s.apps - 6); label(16, y, b, MUTED); y += 14; }
@@ -1138,8 +1138,8 @@ static void welcome_screen(i64 now) {
         if (button(12, y, 110, 18, T("Elegir apps", "Pick apps"), B_PLAIN)) { go(S_APPS); apps_back = S_WELCOME; }
     } else if (wel == 2) {
         text(ui.c, T("Canvas de tu escuela (opcional)", "Your school's Canvas (optional)"), 12, y, INK); y += 16;
-        y += wrap(12, y, APP_W - 24, T("Así traigo tus tareas solas y me voy en cuanto las entregas.", "So I bring your assignments in and leave as soon as you hand them in."), MUTED, 3) + 6;
-        field(50, 12, y, APP_W - 24, M.s.canvas_url, sizeof M.s.canvas_url, T("Dirección, por ejemplo experiencia21.tec.mx", "Address, like canvas.school.edu"), false); y += 22;
+        y += wrap(12, y, APP_W - 24, T("Así tus tareas llegan solas y el gato se va en cuanto las entregas.", "Your assignments come in by themselves, and the cat leaves as soon as you hand them in."), MUTED, 3) + 6;
+        field(50, 12, y, APP_W - 24, M.s.canvas_url, sizeof M.s.canvas_url, T("Dirección de Canvas de tu escuela", "Your school's Canvas address"), false); y += 22;
         if (M.s.canvas_url[0]) {
             if (link_text(14, y, T("Abrir mi Canvas en Configuración", "Open my Canvas settings"))) {
                 char h[URL_MAX], u[URL_MAX + 40];
@@ -1176,8 +1176,8 @@ static void welcome_screen(i64 now) {
         if (ical_msg[0]) wrap(12, y, APP_W - 24, ical_msg, ncal >= 0 ? GOOD : ACCENT, 2);
     } else {
         text(ui.c, T("También en el navegador (opcional)", "In the browser too (optional)"), 12, y, INK); y += 16;
-        y += wrap(12, y, APP_W - 24, T("Con la extensión de Not Meow me echo sobre las páginas que elijas en Chrome, Edge o Brave. Solo funciona con esta app abierta.",
-                                       "With the Not Meow extension I lie on the websites you pick in Chrome, Edge or Brave. It only works while this app is open."), MUTED, 5) + 8;
+        y += wrap(12, y, APP_W - 24, T("Con la extensión de Not Meow, el gato también tapa las páginas que elijas en Chrome, Edge o Brave. Solo funciona con esta app abierta.",
+                                       "With the Not Meow extension, the cat also covers the websites you pick in Chrome, Edge or Brave. It only works while this app is open."), MUTED, 5) + 8;
         if (button(12, y, 110, 18, T("Cómo instalarla", "How to install it"), B_PLAIN)) plat_open_url("https://github.com/dani-uiu/not-meow#browser-extension");
         y += 26;
         if (extension_seen(now)) label(14, y, T("La extensión ya está conectada.", "The extension is connected."), GOOD);
@@ -1291,7 +1291,7 @@ static void block_screen(i64 now) {
     if (busy) { ui.scroll = sc; return; }
     if (button(8, APP_H - 27, 100, 20, T("Guardar", "Save"), B_MAIN)) {
         const char *err = 0;
-        if (a < 0 || z < 0) err = T("Las horas no se entienden. Usa algo como 16:00.", "I cannot read those times. Use something like 4:00 pm.");
+        if (a < 0 || z < 0) err = T("Las horas no se entienden. Usa algo como 16:00.", "Those times are not valid. Use something like 4:00 pm.");
         else if (z <= a) err = T("El bloque tiene que terminar después de empezar, el mismo día.", "The block has to end after it starts, on the same day.");
         else if (!bz.once && !bz.days) err = T("Elige al menos un día.", "Pick at least one day.");
         else if (bz.once && bz.day == 0) { When w = when_of(now); if (z <= w.h * 60 + w.mi) err = T("Esa hora de hoy ya pasó.", "That time today has already passed."); }
