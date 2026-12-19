@@ -101,7 +101,9 @@ jobs:
           $env:NOTMEOW_UPDATE_FILE = "$PWD\NotMeow.exe"
           $srv = Start-Process python -ArgumentList "tests/fake_canvas.py","8766" -PassThru -WindowStyle Hidden
           Start-Sleep 2
-          $p = Start-Process "$dir\NotMeow.exe" -ArgumentList "--update-selftest","http://127.0.0.1:8766" -PassThru -Wait
+          # -Wait would also wait for the new version it starts, which keeps running
+          $p = Start-Process "$dir\NotMeow.exe" -ArgumentList "--update-selftest","http://127.0.0.1:8766" -PassThru
+          if (-not $p.WaitForExit(90000)) { throw "the update self test did not finish" }
           Get-Content "$env:NOTMEOW_DIR\update-selftest.txt"
           if ($p.ExitCode -ne 0) { throw "update self test failed: $($p.ExitCode)" }
           for ($i = 0; $i -lt 30 -and -not (Test-Path "$env:NOTMEOW_DIR\updated.txt"); $i++) { Start-Sleep 1 }
