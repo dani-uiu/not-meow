@@ -16,6 +16,7 @@
 #include <time.h>
 #include "../plat.h"
 #include "../bridge.h"
+#include "../update.h"
 
 #define WM_TRAY (WM_APP + 1)
 #define WM_SHOW_MAIN (WM_APP + 2)
@@ -254,7 +255,7 @@ int plat_running_apps(AppRef *out, int cap) {
 
 // ---- asking the network -------------------------------------------------------------------
 // One thread per request; WinHTTP with a 20 second limit on each step.
-typedef struct { int id; bool used, done; char *url, *bearer; HttpResp r; } Req;
+typedef struct { int id; bool used, done, file; char *url, *bearer; HttpResp r; } Req;
 static Req reqs[8];
 static CRITICAL_SECTION req_lock;
 static int next_req = 1;
@@ -271,8 +272,8 @@ static DWORD WINAPI http_thread(void *arg) {
     HINTERNET s = 0, c = 0, r = 0;
     if (!WinHttpCrackUrl(url, 0, 0, &uc)) goto out;
     wcsncat(path, extra, 2047 - wcslen(path));
-    s = WinHttpOpen(L"NotMeow/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!s) s = WinHttpOpen(L"NotMeow/0.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    s = WinHttpOpen(L"NotMeow/" L"" NM_VERSION, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!s) s = WinHttpOpen(L"NotMeow/" L"" NM_VERSION, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) goto out;
     WinHttpSetTimeouts(s, 20000, 20000, 20000, 20000);
     c = WinHttpConnect(s, host, uc.nPort, 0);
@@ -280,7 +281,8 @@ static DWORD WINAPI http_thread(void *arg) {
     r = WinHttpOpenRequest(c, L"GET", path, 0, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                            uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0);
     if (!r) goto out;
-    wchar_t hdr[1400] = L"Accept: application/json\r\n";
+    wchar_t hdr[1400];
+    wcscpy(hdr, q->file ? L"Accept: application/octet-stream\r\n" : L"Accept: application/json\r\n");
     if (q->bearer && q->bearer[0]) {
         wchar_t *b = wide(q->bearer);
         size_t used = wcslen(hdr);
@@ -301,6 +303,7 @@ static DWORD WINAPI http_thread(void *arg) {
         blen += got;
     }
     if (body) body[blen] = 0;
+    else if (code) { body = calloc(1, 1); blen = 0; }
     status = (int)code;
 out:
     if (r) WinHttpCloseHandle(r);
@@ -308,15 +311,15 @@ out:
     if (s) WinHttpCloseHandle(s);
     free(url);
     EnterCriticalSection(&req_lock);
-    q->r.status = status; q->r.body = body; q->done = true;
+    q->r.status = status; q->r.body = body; q->r.len = body ? blen : 0; q->done = true;
     LeaveCriticalSection(&req_lock);
     return 0;
 }
-int plat_http_get(const char *url, const char *bearer) {
+static int http_start(const char *url, const char *bearer, bool file) {
     EnterCriticalSection(&req_lock);
     Req *q = 0;
     for (int i = 0; i < 8 && !q; i++) if (!reqs[i].used) q = &reqs[i];
-    if (q) { memset(q, 0, sizeof *q); q->used = true; q->id = next_req++; q->url = _strdup(url); q->bearer = bearer ? _strdup(bearer) : 0; }
+    if (q) { memset(q, 0, sizeof *q); q->used = true; q->file = file; q->id = next_req++; q->url = _strdup(url); q->bearer = bearer ? _strdup(bearer) : 0; }
     LeaveCriticalSection(&req_lock);
     if (!q) return 0;
     HANDLE t = CreateThread(0, 0, http_thread, q, 0, 0);
@@ -324,6 +327,8 @@ int plat_http_get(const char *url, const char *bearer) {
     CloseHandle(t);
     return q->id;
 }
+int plat_http_get(const char *url, const char *bearer) { return http_start(url, bearer, false); }
+int plat_http_download(const char *url) { return http_start(url, 0, true); }
 bool plat_http_take(int id, HttpResp *out) {
     bool got = false;
     EnterCriticalSection(&req_lock);
@@ -397,6 +402,56 @@ void plat_show_main(void) {
     main_dirty = true;
 }
 void plat_quit(void) { running = false; }
+bool plat_main_visible(void) { return IsWindowVisible(main_win) && !IsIconic(main_win); }
+
+// ---- new versions ---------------------------------------------------------------------------
+// A running program can be renamed but not overwritten: this one becomes NotMeow.exe.old,
+// the new one takes its name, starts, waits for this one to close, and deletes the old file.
+static bool self_path(wchar_t *exe, wchar_t *old, wchar_t *neu) {
+    DWORD n = GetModuleFileNameW(0, exe, MAX_PATH);
+    if (!n || n >= MAX_PATH - 8) return false;
+    swprintf(old, MAX_PATH, L"%ls.old", exe); swprintf(neu, MAX_PATH, L"%ls.new", exe);
+    return true;
+}
+bool plat_update_place_ok(void) {
+    wchar_t exe[MAX_PATH], old[MAX_PATH], neu[MAX_PATH], probe[MAX_PATH];
+    if (!self_path(exe, old, neu)) return false;
+    swprintf(probe, MAX_PATH, L"%ls.probe", exe);
+    HANDLE f = CreateFileW(probe, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, 0);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(f);
+    return true;
+}
+bool plat_install_update(const char *data, size_t len) {
+    wchar_t exe[MAX_PATH], old[MAX_PATH], neu[MAX_PATH];
+    if (!data || len < 1024 || data[0] != 'M' || data[1] != 'Z' || !self_path(exe, old, neu)) return false;
+    HANDLE f = CreateFileW(neu, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD put = 0; BOOL ok = WriteFile(f, data, (DWORD)len, &put, 0) && put == len;
+    ok = FlushFileBuffers(f) && ok;
+    CloseHandle(f);
+    if (!ok) { DeleteFileW(neu); return false; }
+    DeleteFileW(old);
+    if (!MoveFileExW(exe, old, MOVEFILE_REPLACE_EXISTING)) { DeleteFileW(neu); return false; }
+    if (!MoveFileExW(neu, exe, MOVEFILE_REPLACE_EXISTING)) { MoveFileExW(old, exe, MOVEFILE_REPLACE_EXISTING); DeleteFileW(neu); return false; }
+    wchar_t cmd[MAX_PATH + 64];
+    swprintf(cmd, MAX_PATH + 64, L"\"%ls\" --updated %lu%ls", exe, GetCurrentProcessId(), IsWindowVisible(main_win) ? L" --show" : L"");
+    STARTUPINFOW si = { sizeof si }; PROCESS_INFORMATION pi;
+    if (!CreateProcessW(exe, cmd, 0, 0, FALSE, 0, 0, 0, &si, &pi)) {      // put the old one back
+        MoveFileExW(exe, neu, MOVEFILE_REPLACE_EXISTING); MoveFileExW(old, exe, MOVEFILE_REPLACE_EXISTING); DeleteFileW(neu);
+        return false;
+    }
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return true;
+}
+// Started by the old version: wait for it to close, then clear what it left.
+static void after_update(DWORD old_pid) {
+    HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, old_pid);
+    if (p) { WaitForSingleObject(p, 20000); CloseHandle(p); }
+    wchar_t exe[MAX_PATH], old[MAX_PATH], neu[MAX_PATH];
+    if (!self_path(exe, old, neu)) return;
+    for (int i = 0; i < 20 && GetFileAttributesW(old) != INVALID_FILE_ATTRIBUTES && !DeleteFileW(old); i++) Sleep(250);
+}
 
 static void paint_main(HDC dc) {
     BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), art.w, -art.h, 1, 32, BI_RGB, 0, 0, 0, 0, 0 }, { { 0 } } };
@@ -870,13 +925,19 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show_cmd) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     int argc = 0; wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     (void)cmd;
-    bool hidden = false;
+    bool hidden = false, updated = false, show_after = false;
     for (int i = 1; i < argc; i++) {                 // started by a browser for the extension
         char a8[1024]; narrow(argv[i], a8, sizeof a8);
         if (bridge_is_host_arg(a8)) return run_host();
     }
     for (int i = 1; i < argc; i++) {
         if (!wcscmp(argv[i], L"--login")) hidden = true;
+        if (!wcscmp(argv[i], L"--updated") && i + 1 < argc) { after_update((DWORD)wcstoul(argv[i + 1], 0, 10)); updated = true; hidden = true; }
+        if (!wcscmp(argv[i], L"--show")) show_after = true;
+        if (!wcscmp(argv[i], L"--update-selftest") && i + 1 < argc) {   // for the automatic build: replace ourselves from a pretend GitHub
+            char base[512]; narrow(argv[i + 1], base, sizeof base);
+            return app_update_selftest(base);
+        }
         if (!wcscmp(argv[i], L"--selftest") && i + 1 < argc) {       // for the automatic build: talk to a pretend Canvas
             char base[512]; narrow(argv[i + 1], base, sizeof base);
             return app_selftest(base);
@@ -919,7 +980,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show_cmd) {
         app_frame(&art, &in); app_frame(&art, &in);
         save_bmp(shot, &art);
     }
-    if (!hidden) { ShowWindow(main_win, SW_SHOW); SetForegroundWindow(main_win); }
+    if (updated) app_updated();
+    if (!hidden || show_after) { ShowWindow(main_win, SW_SHOW); SetForegroundWindow(main_win); }
 
     hook_fg = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART, 0, win_event, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     hook_move = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, 0, win_event, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);

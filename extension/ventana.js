@@ -64,6 +64,9 @@ function pintar() {
   }
   $('aviso').hidden = !(tapando() && sitios.length);
   $('aviso').textContent = tx.bloqueado;
+  const vieja = !!(estado && estado.conectado && estado.app && NM.vieja(estado.version, chrome.runtime.getManifest().version));
+  $('vieja').hidden = !vieja;
+  if (vieja) $('vieja').textContent = tx.vieja(estado.version);
   const sug = $('sugeridos'); sug.textContent = '';
   const quedan = NM.SUGERIDOS.filter(x => !sitios.includes(x));
   $('t-sugeridos').hidden = !quedan.length;

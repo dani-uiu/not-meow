@@ -76,6 +76,8 @@ typedef struct {
     Block block[BLOCKS_MAX]; int blocks; int next_block;
     int view_ahead, view_back; // the home list: how many days ahead and back it shows (VIEW_ALL: no limit)
     bool view_hide_done;       // the home list leaves out what is done or was given up
+    bool update_ask;           // new versions: only tell, do not install by itself
+    i64 update_checked;        // the last time GitHub answered about new versions
 } Settings;
 
 #define TASKS_MAX 200

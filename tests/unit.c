@@ -8,6 +8,7 @@
 #include "../src/checks.h"
 #include "../src/sprites.h"
 #include "../src/bridge.h"
+#include "../src/update.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -392,6 +393,7 @@ static void test_bridge(void) {
     JNode *j = json_parse(js);
     CHECK(j && strstr(js, "\"bloquea\":true") && json_int(j, "pendientes", 0) == 1 && json_int(j, "at", 0) == now);
     CHECK(strstr(js, "\"idioma\":\"es\"") && strstr(js, "\"tareas\":[\"Ensayo \\\"final\\\"\"]") && strstr(js, "\"gato\":\"misifus\""));
+    CHECK(json_str(j, "version") && !strcmp(json_str(j, "version"), NM_VERSION));
     json_free(j);
     m.s.pause_until = now + 600;
     bridge_state(&m, now, 1, js, sizeof js);
@@ -475,9 +477,53 @@ static void test_view(void) {
     CHECK(b.s.view_ahead == 7 && b.s.view_back == 1);
 }
 
+static void test_update(void) {
+    CHECK(version_cmp("0.3.0", "0.2.0") > 0);
+    CHECK(version_cmp("v0.2.10", "0.2.9") > 0);
+    CHECK(version_cmp("v0.3", "0.3.0") == 0);
+    CHECK(version_cmp("0.3.0", "v0.3.1") < 0);
+    CHECK(version_cmp("1.0.0-beta", "1.0.0") == 0);
+    CHECK(version_cmp("", "0.1.0") < 0);
+    CHECK(version_same_series("0.3.0", "v0.3.2"));
+    CHECK(!version_same_series("0.3.0", "0.2.0"));
+    // SHA-256 test vectors (FIPS 180-2)
+    uint8_t h[32]; char hex[65];
+    sha256("abc", 3, h); for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", h[i]);
+    CHECK(!strcmp(hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    sha256("", 0, h); for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", h[i]);
+    CHECK(!strcmp(hex, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    const char *two = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    sha256(two, strlen(two), h); for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", h[i]);
+    CHECK(!strcmp(hex, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"));
+    static char mil[1000001]; memset(mil, 'a', 1000000);
+    sha256(mil, 1000000, h); for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", h[i]);
+    CHECK(!strcmp(hex, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"));
+    // the answer from GitHub
+    char *gh = fixture("release_latest.json");
+    UpdateInfo u;
+    CHECK(update_read(200, gh, "NotMeow.exe", "0.2.0", UPDATE_FILES, &u) == UPD_NEWER);
+    CHECK(!strcmp(u.version, "0.3.0"));
+    CHECK(!strcmp(u.file, "https://github.com/dani-uiu/not-meow/releases/download/v0.3.0/NotMeow.exe"));
+    CHECK(!strcmp(u.sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") && u.size == 3);
+    CHECK(!strcmp(u.page, "https://github.com/dani-uiu/not-meow/releases/tag/v0.3.0"));
+    CHECK(update_installable(&u));
+    CHECK(update_matches(&u, "abc", 3));
+    CHECK(!update_matches(&u, "abd", 3));
+    CHECK(!update_matches(&u, "abcd", 4));
+    CHECK(update_read(200, gh, "NotMeow.exe", "0.3.0", UPDATE_FILES, &u) == UPD_SAME);
+    CHECK(update_read(200, gh, "NotMeow.exe", "0.4.0", UPDATE_FILES, &u) == UPD_SAME);
+    CHECK(update_read(200, gh, "NotMeow-mac.zip", "0.2.0", UPDATE_FILES, &u) == UPD_NEWER && !update_installable(&u));   // no fingerprint
+    CHECK(update_read(200, gh, "otro.exe", "0.2.0", UPDATE_FILES, &u) == UPD_NEWER && !u.file[0]);       // a file from elsewhere is left out
+    CHECK(update_read(0, 0, "NotMeow.exe", "0.2.0", UPDATE_FILES, &u) == UPD_NO_NET);
+    CHECK(update_read(404, "{\"message\":\"Not Found\"}", "NotMeow.exe", "0.2.0", UPDATE_FILES, &u) == UPD_ODD);
+    CHECK(update_read(200, "<html>", "NotMeow.exe", "0.2.0", UPDATE_FILES, &u) == UPD_ODD);
+    CHECK(update_read(200, "{\"tag_name\":\"v9.0.0\",\"draft\":true}", "NotMeow.exe", "0.2.0", UPDATE_FILES, &u) == UPD_ODD);
+    free(gh);
+}
+
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
-    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view();
+    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

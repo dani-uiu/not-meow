@@ -11,6 +11,12 @@
 #include <unistd.h>
 #include "../plat.h"
 #include "../bridge.h"
+#include "../update.h"
+#include <spawn.h>
+#include <crt_externs.h>
+#include <errno.h>
+#include <signal.h>
+#include <sys/wait.h>
 
 static bool running = true;
 
@@ -151,18 +157,19 @@ bool plat_app_from_path(const char *path, AppRef *out) {
 static NSMutableDictionary<NSNumber *, NSArray *> *answers;
 static NSURLSession *session;
 static int next_req = 1;
-int plat_http_get(const char *url, const char *bearer) {
+static int http_start(const char *url, const char *bearer, bool file) {
     NSURL *u = [NSURL URLWithString:@(url)];
     if (!u) return 0;
     if (!session) {
         NSURLSessionConfiguration *c = NSURLSessionConfiguration.ephemeralSessionConfiguration;
-        c.timeoutIntervalForRequest = 20; c.timeoutIntervalForResource = 40;
+        c.timeoutIntervalForRequest = 20; c.timeoutIntervalForResource = 120;
         c.URLCache = nil; c.HTTPCookieStorage = nil;
         session = [NSURLSession sessionWithConfiguration:c];
         answers = [NSMutableDictionary new];
     }
     NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:u];
-    [r setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    [r setValue:file ? @"application/octet-stream" : @"application/json" forHTTPHeaderField:@"Accept"];
+    [r setValue:@"NotMeow/" NM_VERSION forHTTPHeaderField:@"User-Agent"];
     if (bearer && bearer[0]) [r setValue:[NSString stringWithFormat:@"Bearer %s", bearer] forHTTPHeaderField:@"Authorization"];
     int id;
     @synchronized (answers) { id = next_req++; }
@@ -174,14 +181,16 @@ int plat_http_get(const char *url, const char *bearer) {
     [t resume];
     return id;
 }
+int plat_http_get(const char *url, const char *bearer) { return http_start(url, bearer, false); }
+int plat_http_download(const char *url) { return http_start(url, 0, true); }
 bool plat_http_take(int id, HttpResp *out) {
     NSArray *a;
     @synchronized (answers) { a = answers[@(id)]; if (a) [answers removeObjectForKey:@(id)]; }
     if (!a) return false;
     out->status = [a[0] intValue];
     NSData *d = a[1];
-    out->body = 0;
-    if (out->status) { out->body = malloc(d.length + 1); memcpy(out->body, d.bytes, d.length); out->body[d.length] = 0; }
+    out->body = 0; out->len = 0;
+    if (out->status) { out->body = malloc(d.length + 1); memcpy(out->body, d.bytes, d.length); out->body[d.length] = 0; out->len = d.length; }
     return true;
 }
 
@@ -317,6 +326,75 @@ void plat_show_main(void) {
     main_dirty = true;
 }
 void plat_quit(void) { running = false; }
+bool plat_main_visible(void) { return main_win.visible && !main_win.miniaturized; }
+
+// ---- new versions ---------------------------------------------------------------------------
+// The zip is opened next to the app, the app is swapped for the new one, the new one starts
+// and waits for this one to close, and then clears what was left.
+static NSString *bundle_path(void) {
+    NSString *b = NSBundle.mainBundle.bundlePath;
+    return [b hasSuffix:@".app"] ? b : nil;
+}
+bool plat_update_place_ok(void) {
+    NSString *b = bundle_path();
+    if (!b || [b containsString:@"/AppTranslocation/"]) return false;   // still opened from Downloads, in quarantine
+    NSString *dir = b.stringByDeletingLastPathComponent;
+    return access(dir.fileSystemRepresentation, W_OK) == 0 && access(b.fileSystemRepresentation, W_OK) == 0;
+}
+static int run_wait(const char *path, char *const argv[]) {
+    pid_t pid; int st = 0;
+    if (posix_spawn(&pid, path, 0, 0, argv, *_NSGetEnviron())) return -1;
+    while (waitpid(pid, &st, 0) < 0) if (errno != EINTR) return -1;
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+bool plat_install_update(const char *data, size_t len) {
+    NSString *b = bundle_path();
+    if (!b || !data || len < 1024 || data[0] != 'P' || data[1] != 'K' || !plat_update_place_ok()) return false;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *stage = [b.stringByDeletingLastPathComponent stringByAppendingPathComponent:[NSString stringWithFormat:@".notmeow-update-%d", getpid()]];
+    [fm removeItemAtPath:stage error:nil];
+    if (![fm createDirectoryAtPath:stage withIntermediateDirectories:NO attributes:nil error:nil]) return false;
+    NSString *zip = [stage stringByAppendingPathComponent:@"new.zip"];
+    if (![[NSData dataWithBytes:data length:len] writeToFile:zip atomically:NO]) { [fm removeItemAtPath:stage error:nil]; return false; }
+    char *dargs[] = { "ditto", "-x", "-k", (char *)zip.fileSystemRepresentation, (char *)stage.fileSystemRepresentation, 0 };
+    NSString *neu = [stage stringByAppendingPathComponent:@"Not Meow.app"];
+    NSString *exe = [neu stringByAppendingPathComponent:@"Contents/MacOS/NotMeow"];
+    if (run_wait("/usr/bin/ditto", dargs) != 0 || access(exe.fileSystemRepresentation, X_OK) != 0) { [fm removeItemAtPath:stage error:nil]; return false; }
+    NSString *old = [stage stringByAppendingPathComponent:@"old.app"];
+    if (rename(b.fileSystemRepresentation, old.fileSystemRepresentation)) { [fm removeItemAtPath:stage error:nil]; return false; }
+    if (rename(neu.fileSystemRepresentation, b.fileSystemRepresentation)) {
+        rename(old.fileSystemRepresentation, b.fileSystemRepresentation); [fm removeItemAtPath:stage error:nil];
+        return false;
+    }
+    char pid[16]; snprintf(pid, sizeof pid, "%d", getpid());
+    NSString *bin = [b stringByAppendingPathComponent:@"Contents/MacOS/NotMeow"];
+    bool show = main_win.visible;
+    pid_t child; int ok;
+    if (getenv("NOTMEOW_DIR")) {      // tests and builds point to their own folder: start the program itself so it keeps that
+        char *args[] = { "NotMeow", "--updated", pid, show ? "--show" : 0, 0 };
+        ok = posix_spawn(&child, bin.fileSystemRepresentation, 0, 0, args, *_NSGetEnviron());
+    } else {
+        char *args[] = { "open", "-n", (char *)b.fileSystemRepresentation, "--args", "--updated", pid, show ? "--show" : 0, 0 };
+        ok = posix_spawn(&child, "/usr/bin/open", 0, 0, args, *_NSGetEnviron());
+    }
+    if (ok) {                                                       // put the old one back
+        rename(b.fileSystemRepresentation, neu.fileSystemRepresentation);
+        rename(old.fileSystemRepresentation, b.fileSystemRepresentation);
+        [fm removeItemAtPath:stage error:nil];
+        return false;
+    }
+    return true;
+}
+// Started by the old version: wait for it to close, then clear what it left.
+static void after_update(pid_t old_pid) {
+    for (int i = 0; i < 200 && old_pid > 0 && kill(old_pid, 0) == 0; i++) usleep(100000);
+    NSString *b = bundle_path();
+    if (!b) return;
+    NSString *dir = b.stringByDeletingLastPathComponent;
+    for (NSString *f in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil])
+        if ([f hasPrefix:@".notmeow-update-"]) [NSFileManager.defaultManager removeItemAtPath:[dir stringByAppendingPathComponent:f] error:nil];
+}
+static bool updated_now, show_after_update;
 static void frame_main(void) {
     if (!main_win.visible || main_win.miniaturized) return;
     app_frame(&art, &in);
@@ -614,7 +692,12 @@ static bool animate_cats(void) {
 @implementation App
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     (void)n;
-    for (NSString *a in NSProcessInfo.processInfo.arguments) if ([a isEqualToString:@"--login"]) hidden = true;
+    NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
+    for (NSUInteger i = 0; i < args.count; i++) {
+        if ([args[i] isEqualToString:@"--login"]) hidden = true;
+        if ([args[i] isEqualToString:@"--updated"] && i + 1 < args.count) { after_update((pid_t)args[i + 1].intValue); updated_now = true; hidden = true; }
+        if ([args[i] isEqualToString:@"--show"]) show_after_update = true;
+    }
     art = canvas_new(APP_W, APP_H); cat_art = canvas_new(CAT_W, CAT_H); card_art = canvas_new(CARD_W, CARD_H);
     in.mx = in.my = -1;
 
@@ -643,9 +726,10 @@ static bool animate_cats(void) {
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(activated:) name:NSWorkspaceDidActivateApplicationNotification object:nil];
 
     app_init();
+    if (updated_now) app_updated();
     size_main();
     [main_win center];
-    if (!hidden) plat_show_main();
+    if (!hidden || show_after_update) plat_show_main();
     [self tick];
 }
 - (void)activated:(NSNotification *)n {
@@ -682,6 +766,9 @@ int main(int argc, const char **argv) {
     }
     for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--selftest")) {   // for the automatic build: talk to a pretend Canvas
         @autoreleasepool { return app_selftest(argv[i + 1]); }
+    }
+    for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--update-selftest")) {   // for the automatic build: replace ourselves
+        @autoreleasepool { return app_update_selftest(argv[i + 1]); }
     }
     @autoreleasepool {
         NSApplication *app = NSApplication.sharedApplication;

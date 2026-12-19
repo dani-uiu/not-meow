@@ -53,6 +53,7 @@ var NM = (() => {
       noSitio: 'Eso no parece un sitio. Escribe algo como youtube.com.',
       quitar: 'Quitar',
       bloqueado: 'Mientras el gato tapa no puedes quitar sitios.',
+      vieja: v => `La app ya va en la ${v}. Baja la extensión nueva de la página de versiones para que todo siga funcionando.`,
       sugeridos: 'Sugeridos',
     },
     en: {
@@ -76,6 +77,7 @@ var NM = (() => {
       noSitio: 'That doesn\u2019t look like a site. Type something like youtube.com.',
       quitar: 'Remove',
       bloqueado: 'While the cat is covering you can\u2019t remove sites.',
+      vieja: v => `The app is already on ${v}. Get the new extension from the releases page so everything keeps working.`,
       sugeridos: 'Suggestions',
     },
   };
@@ -88,6 +90,9 @@ var NM = (() => {
     while (k > 1 && 400 * k > (alto - 60) * dpr) k--;
     return k / dpr;
   }
-  return { PALETA, NOMBRES, SUGERIDOS, TEXTOS, sitio, coincide, tapar, idioma, pixel };
+  // The app and the extension go together while their first two numbers match (0.3.0 and 0.3.2).
+  function serie(v) { return String(v || '').replace(/^v/, '').split('.').slice(0, 2).join('.'); }
+  function vieja(appVersion, mia) { return !!appVersion && serie(appVersion) !== serie(mia); }
+  return { vieja, PALETA, NOMBRES, SUGERIDOS, TEXTOS, sitio, coincide, tapar, idioma, pixel };
 })();
 if (typeof module !== 'undefined') module.exports = NM;

@@ -2,8 +2,11 @@
 """A pretend Canvas for the automatic tests. The Bearer token picks the answer:
 submitted, unsubmitted, graded, late, pending_review, excused, missing, bad (401),
 gone (404), html (sends you to a login page), boom (500), slow (25 s), acentos.
+It also plays GitHub for the update checks: /update/latest answers like the
+releases API, with the file in NOTMEOW_UPDATE_FILE (or a small test file) as the
+download, and /update/file/... sends you on to /update/blob/... like GitHub does.
 Usage: python3 tests/fake_canvas.py [port]"""
-import http.server, os, sys, time
+import hashlib, http.server, json, os, sys, time
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 SUBS = {"submitted": "sub_submitted.json", "unsubmitted": "sub_unsubmitted.json", "graded": "sub_graded_no_file.json",
@@ -32,10 +35,30 @@ class Canvas(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def update_file(self):
+        p = os.environ.get("NOTMEOW_UPDATE_FILE")
+        if p and os.path.exists(p):
+            with open(p, "rb") as f:
+                return f.read()
+        return bytes(range(256)) * 300              # zeros and every other byte, to check binary downloads
+
     def do_GET(self):
         path = self.path.split("?")[0]
         auth = self.headers.get("Authorization", "")
         token = auth[7:] if auth.startswith("Bearer ") else ""
+        if path == "/update/latest":
+            data = self.update_file()
+            base = "http://%s" % self.headers.get("Host", "127.0.0.1")
+            assets = [{"name": n, "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+                       "browser_download_url": base + "/update/file/" + n} for n in ("NotMeow.exe", "NotMeow-mac.zip")]
+            return self.send(200, json.dumps({"tag_name": "v9.9.9", "draft": False, "prerelease": False,
+                                              "html_url": base + "/update/page", "assets": assets}))
+        if path.startswith("/update/file/"):
+            return self.send(302, b"", "text/plain", {"Location": path.replace("/file/", "/blob/")})
+        if path.startswith("/update/blob/"):
+            if "json" in self.headers.get("Accept", "") and "octet" not in self.headers.get("Accept", ""):
+                return self.send(406, b"wrong Accept for a file", "text/plain")
+            return self.send(200, self.update_file(), "application/octet-stream")
         if path == "/calendar.ics":
             return self.send(200, fixture("calendar.ics"), "text/calendar; charset=utf-8")
         if path == "/login/canvas":

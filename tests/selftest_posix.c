@@ -17,20 +17,26 @@ bool plat_write_file(const char *p, const char *d, size_t l) { (void)p; (void)d;
 bool plat_stat(const char *p, bool *d, i64 *m, i64 *s) { (void)p; (void)d; (void)m; (void)s; return false; }
 void plat_random(uint8_t *o, int n) { for (int i = 0; i < n; i++) o[i] = (uint8_t)rand(); }
 static HttpResp last; static int last_id;
-int plat_http_get(const char *url, const char *bearer) {
+static int ask(const char *url, const char *bearer, const char *accept) {
     char cmd[1500];
-    snprintf(cmd, sizeof cmd, "curl -s -L -m 20 %s%s%s -w '\\n%%{http_code}' '%s'", bearer ? "-H 'Authorization: Bearer " : "", bearer ? bearer : "", bearer ? "'" : "", url);
+    snprintf(cmd, sizeof cmd, "curl -s -L -m 20 -H 'Accept: %s' %s%s%s -w '\\n%%{http_code}' '%s'", accept, bearer ? "-H 'Authorization: Bearer " : "", bearer ? bearer : "", bearer ? "'" : "", url);
     FILE *p = popen(cmd, "r");
     size_t cap = 1 << 16, n = 0; char *b = malloc(cap);
     while (p && !feof(p)) { if (n + 4096 > cap) b = realloc(b, cap *= 2); n += fread(b + n, 1, 4096, p); }
     if (p) pclose(p);
     b[n] = 0;
-    char *nl = strrchr(b, '\n');
+    char *nl = 0;                                      // the last newline: files can hold zeros
+    for (size_t i = n; i-- > 0;) if (b[i] == '\n') { nl = b + i; break; }
     last.status = nl ? atoi(nl + 1) : 0;
     if (nl) *nl = 0;
-    last.body = b;
+    last.body = b; last.len = nl ? (size_t)(nl - b) : n;
     return ++last_id;
 }
+int plat_http_get(const char *url, const char *bearer) { return ask(url, bearer, "application/json"); }
+int plat_http_download(const char *url) { return ask(url, 0, "application/octet-stream"); }
+bool plat_update_place_ok(void) { return false; }
+bool plat_install_update(const char *d, size_t l) { (void)d; (void)l; return false; }
+bool plat_main_visible(void) { return false; }
 bool plat_http_take(int id, HttpResp *r) { if (id != last_id) return false; *r = last; return true; }
 void plat_open_url(const char *u) { (void)u; }
 void plat_choose_path(int p, bool f) { (void)p; (void)f; }

@@ -92,6 +92,26 @@ jobs:
           Get-Content "$env:NOTMEOW_DIR\selftest.txt"
           Stop-Process $srv -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "self test failed: $($p.ExitCode)" }
+      - name: A new version replaces the app and starts it
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\nm-update"; New-Item -Force -ItemType Directory $dir | Out-Null
+          Copy-Item .\NotMeow.exe "$dir\NotMeow.exe"
+          $env:NOTMEOW_DIR = "$PWD\ci-update"
+          $env:NOTMEOW_UPDATE_FILE = "$PWD\NotMeow.exe"
+          $srv = Start-Process python -ArgumentList "tests/fake_canvas.py","8766" -PassThru -WindowStyle Hidden
+          Start-Sleep 2
+          $p = Start-Process "$dir\NotMeow.exe" -ArgumentList "--update-selftest","http://127.0.0.1:8766" -PassThru -Wait
+          Get-Content "$env:NOTMEOW_DIR\update-selftest.txt"
+          if ($p.ExitCode -ne 0) { throw "update self test failed: $($p.ExitCode)" }
+          for ($i = 0; $i -lt 30 -and -not (Test-Path "$env:NOTMEOW_DIR\updated.txt"); $i++) { Start-Sleep 1 }
+          Get-ChildItem $dir
+          if (-not (Test-Path "$env:NOTMEOW_DIR\updated.txt")) { throw "the new version did not start" }
+          "updated to: $(Get-Content "$env:NOTMEOW_DIR\updated.txt")"
+          Start-Sleep 3
+          if (Test-Path "$dir\NotMeow.exe.old") { throw "the old version was left behind" }
+          Get-Process NotMeow -ErrorAction SilentlyContinue | Stop-Process
+          Stop-Process $srv -ErrorAction SilentlyContinue
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -183,6 +203,24 @@ jobs:
           cat ci-self/selftest.txt
           kill $SRV
           exit $S
+      - name: A new version replaces the app and starts it
+        run: |
+          D=$RUNNER_TEMP/nm-update; rm -rf "$D"; mkdir -p "$D"
+          cp -R "build/Not Meow.app" "$D/"
+          NOTMEOW_UPDATE_FILE=$PWD/build/NotMeow-mac.zip python3 tests/fake_canvas.py 8766 & SRV=$!
+          sleep 2
+          export NOTMEOW_DIR=$PWD/ci-update
+          "$D/Not Meow.app/Contents/MacOS/NotMeow" --update-selftest http://127.0.0.1:8766; S=$?
+          cat ci-update/update-selftest.txt
+          if [ $S -ne 0 ]; then kill $SRV; exit $S; fi
+          for i in $(seq 30); do [ -f ci-update/updated.txt ] && break; sleep 1; done
+          sleep 3
+          ls -la "$D"
+          kill $SRV; pkill -x NotMeow || true
+          [ -f ci-update/updated.txt ] || { echo "the new version did not start"; exit 1; }
+          echo "updated to: $(cat ci-update/updated.txt)"
+          codesign -v "$D/Not Meow.app" && echo "signature ok"
+          if ls -a "$D" | grep -q notmeow-update; then echo "the old version was left behind"; exit 1; fi
       - name: The extension's helper answers
         run: |
           NOTMEOW_DIR=$PWD/ci-ext NOTMEOW_DEMO=1 "build/Not Meow.app/Contents/MacOS/NotMeow" --login & APP=$!

@@ -40,6 +40,8 @@ Las versiones para Windows y Mac están en Releases. La app es ligera y vive en 
 
 En Mac la app no está firmada por Apple, así que la primera vez dale clic derecho y elige Abrir.
 
+Las versiones nuevas se instalan solas: una vez al día la app le pregunta a GitHub si hay una más nueva, revisa que lo que baja sea exactamente el archivo publicado ahí, y se cambia por él cuando el gato no está echado y la ventana está cerrada. En Ajustes puedes elegir que solo te avise. En Mac, primero mueve la app a Aplicaciones para que pueda reemplazarse.
+
 ## Canvas y calendario
 
 - **Canvas**: en Canvas, entra a Cuenta > Configuración > Nuevo token de acceso, y pega el token y la dirección del Canvas de tu escuela en los ajustes de Not Meow. Not Meow solo lee tus tareas y si las entregaste.

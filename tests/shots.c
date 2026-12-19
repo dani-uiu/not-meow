@@ -20,6 +20,10 @@ bool plat_stat(const char *p, bool *d, i64 *m, i64 *s) { (void)p; *d = false; *m
 void plat_random(uint8_t *o, int n) { for (int i = 0; i < n; i++) o[i] = (uint8_t)(i * 37 + 11); }
 int plat_http_get(const char *u, const char *b) { (void)u; (void)b; return 0; }
 bool plat_http_take(int id, HttpResp *r) { (void)id; (void)r; return false; }
+int plat_http_download(const char *u) { (void)u; return 0; }
+bool plat_update_place_ok(void) { return true; }
+bool plat_install_update(const char *d, size_t l) { (void)d; (void)l; return false; }
+bool plat_main_visible(void) { return true; }
 void plat_open_url(const char *u) { (void)u; }
 void plat_choose_path(int p, bool f) { (void)p; (void)f; }
 char *plat_clipboard(void) { return 0; }
@@ -45,6 +49,7 @@ void app_debug_witness(const char *name);
 Model *app_debug_model(void);
 void app_debug_welcome(int step);
 void app_debug_block(int id);
+void app_debug_update(const char *version, int state, bool now_pressed);
 
 static void save(const Canvas *c, const char *name, int S) {
     char p[300]; snprintf(p, sizeof p, "build/shots/%s.ppm", name);
@@ -212,6 +217,31 @@ int main(void) {
         app_frame(&c, &up); app_frame(&c, &in);
         snprintf(n, sizeof n, "27-solo-hoy-%s", sfx); save(&c, n, 2);
         m->s.view_hide_done = false; m->s.view_ahead = 7; m->s.view_back = 1;
+        // a new version: on the home screen, while the cat is lying down, downloading, and in settings
+        i64 keep2 = fake_now;
+        fake_now = time_of(2027, 1, 13, 10, 20, 0);
+        Task *rep2 = task_find(m, 5); int was = rep2->state;
+        app_debug_update("0.3.1", 2, false);
+        app_debug_screen(0, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "28-version-nueva-%s", sfx); save(&c, n, 2);
+        for (int z = 0; z < m->n; z++) if (m->t[z].state == ST_PENDING && m->t[z].due < fake_now) m->t[z].state = ST_DONE;
+        int ks[TASKS_MAX]; for (int z = 0; z < m->n; z++) { ks[z] = m->t[z].state; if (m->t[z].state == ST_PENDING) m->t[z].state = ST_DONE; }
+        app_debug_screen(0, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "29-version-libre-%s", sfx); save(&c, n, 2);
+        app_debug_update("0.3.1", 3, true);
+        app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "30-descargando-%s", sfx); save(&c, n, 2);
+        for (int z = 0; z < m->n; z++) m->t[z].state = ks[z];
+        rep2->state = was;
+        app_debug_update("0.3.1", 2, false);
+        app_debug_screen(3, 0);
+        Input wheel2 = none(); wheel2.mx = 100; wheel2.my = 200; wheel2.wheel = -2000;
+        app_frame(&c, &in); app_frame(&c, &wheel2); app_frame(&c, &wheel2); app_frame(&c, &in);
+        snprintf(n, sizeof n, "31-ajustes-versiones-%s", sfx); save(&c, n, 2);
+        app_debug_update("", 0, false);
+        app_debug_screen(3, 0); app_frame(&c, &wheel2); app_frame(&c, &in);
+        snprintf(n, sizeof n, "32-ajustes-al-dia-%s", sfx); save(&c, n, 2);
+        fake_now = keep2;
     }
     int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN };
     for (int wi = 0; wi < (int)(sizeof whos / sizeof *whos); wi++) {

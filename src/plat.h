@@ -14,7 +14,9 @@ bool plat_stat(const char *path, bool *is_dir, i64 *mtime, i64 *size);
 void plat_random(uint8_t *out, int n);
 // Asks for a URL in the background. bearer may be null. Returns an id, 0 if it could not start.
 int plat_http_get(const char *url, const char *bearer);
-typedef struct { int status; char *body; } HttpResp;           // status 0: no answer. body malloc'd or null
+typedef struct { int status; char *body; size_t len; } HttpResp;   // status 0: no answer. body malloc'd or null, 0-terminated
+// The same for a file (a new version): any kind of content, followed to where it really is.
+int plat_http_download(const char *url);
 bool plat_http_take(int id, HttpResp *r);                      // true once it finished
 void plat_open_url(const char *url);
 void plat_choose_path(int purpose, bool folder);               // later calls app_chosen(purpose, path)
@@ -30,7 +32,14 @@ void plat_quit(void);
 void plat_sleep(int ms);
 const char *plat_self_id(void);
 // Tells the browsers where the extension's helper is (this same program). Quiet if it cannot.
-void plat_bridge_register(void);            // our own app id, so nobody blocks Not Meow itself
+void plat_bridge_register(void);
+// New versions. Can this copy of the app be replaced where it is (a folder it may write to,
+// not a Mac app still running from the Downloads quarantine)?
+bool plat_update_place_ok(void);
+// Puts the downloaded file (NotMeow.exe, or the zip with the Mac app) in place of this one,
+// starts it and quits. False if it could not, and then nothing changed.
+bool plat_install_update(const char *data, size_t len);
+bool plat_main_visible(void);            // our own app id, so nobody blocks Not Meow itself
 
 // ---- provided by app.c -------------------------------------------------------
 #define APP_W 300
@@ -74,3 +83,6 @@ int app_who(void);
 bool app_hand_cursor(void);
 bool app_drag_ok(int x, int y);           // a press here moves the window (the empty top band)
 int app_selftest(const char *canvas_base_url);   // writes selftest.txt next to the save; returns failures
+// Asks a pretend GitHub for a new version and puts it in place of this program (for the CI).
+int app_update_selftest(const char *base_url);  // writes update-selftest.txt; returns failures
+void app_updated(void);                    // the old version just started us: say so (and leave updated.txt)

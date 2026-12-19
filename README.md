@@ -40,6 +40,8 @@ Windows and Mac builds are on the Releases page. The app is light and runs from 
 
 On a Mac the app is not signed by Apple, so the first time you open it, right-click it and choose Open.
 
+New versions install by themselves: once a day the app asks GitHub whether there is a newer release, checks that the download is exactly the file published there, and swaps itself for it when the cat is not lying down and the window is closed. In Settings you can choose to only be told. On a Mac, move the app to Applications first so it can replace itself.
+
 ## Browser extension
 
 The cat can also lie down on websites in Chrome, Edge and Brave (Firefox comes later). The extension asks the Not Meow app on your computer whether the cat is lying down, so the app has to be open, and when it is closed the extension never covers anything.

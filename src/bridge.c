@@ -1,6 +1,7 @@
 // The bridge to the browser extension. See bridge.h.
 #include "bridge.h"
 #include "json.h"
+#include "update.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,7 @@ int bridge_state(const Model *m, i64 now, int lang, char *out, int cap) {
     o_raw(&o, ",\"pausa_hasta\":"); o_int(&o, now < m->s.pause_until ? m->s.pause_until : 0);
     o_raw(&o, ",\"gato\":"); o_str(&o, who_name(m->s.who));
     o_raw(&o, ",\"idioma\":"); o_str(&o, lang == 2 ? "es" : "en");
+    o_raw(&o, ",\"version\":"); o_str(&o, NM_VERSION);
     o_raw(&o, ",\"tareas\":[");
     // the tasks that count now, soonest first, three at most
     int shown = 0; bool used[TASKS_MAX] = { 0 };

@@ -371,6 +371,7 @@ char *model_write(const Model *m) {
     kv_i(&b, "pause_until", s->pause_until);
     kv_i(&b, "canvas_import", s->canvas_import); kv_i(&b, "autostart", s->autostart);
     kv_i(&b, "view_ahead", s->view_ahead); kv_i(&b, "view_back", s->view_back); kv_i(&b, "view_hide_done", s->view_hide_done);
+    kv_i(&b, "update_ask", s->update_ask); kv_i(&b, "update_checked", s->update_checked);
     for (int i = 0; i < s->apps; i++) { put_s(&b, "[app]\n"); kv_s(&b, "id", s->app[i].id); kv_s(&b, "name", s->app[i].name); }
     for (int i = 0; i < s->blocks; i++) {
         const Block *k = &s->block[i];
@@ -449,6 +450,7 @@ void model_read(Model *m, const char *text) {
             I("day_good", s->day_good); I("day_bad", s->day_bad); I("lang", s->lang);
             I("pause_until", s->pause_until); I("canvas_import", s->canvas_import); I("autostart", s->autostart);
             I("view_ahead", s->view_ahead); I("view_back", s->view_back); I("view_hide_done", s->view_hide_done);
+            I("update_ask", s->update_ask); I("update_checked", s->update_checked);
         } else if (sec == SEC_APP && a) {
             if (0) {} S("id", a->id); S("name", a->name);
         } else if (sec == SEC_BLOCK && bk) {

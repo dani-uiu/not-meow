@@ -10,6 +10,7 @@
 #include "json.h"
 #include "totp.h"
 #include "bridge.h"
+#include "update.h"
 #include "vendor/qrcodegen.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -162,6 +163,77 @@ static void finish_job(HttpResp *r) {
     }
     free(r->body);
     job.type = JOB_NONE; job_http = 0;
+}
+
+// ---- new versions ------------------------------------------------------------------------
+// GitHub is asked a little after the app opens and then once a day. A newer version is
+// downloaded, checked against the fingerprint GitHub gives for the file, and put in place
+// once the cat is not lying down and the window is closed, or right away when you press
+// Update. With "only tell me" it waits for that press.
+static void say(const char *s);
+enum { UPS_IDLE, UPS_ASKING, UPS_NEWER, UPS_GETTING, UPS_READY, UPS_FAILED };
+static int ups, ups_http; static UpdateInfo upi;
+static char *up_data; static size_t up_len;
+static bool up_now;                 // you pressed Update: put it in as soon as it is here
+static bool up_asked;               // this run already asked
+static bool up_tell;                // you pressed "check now": say what GitHub answered
+static uint32_t up_retry, boot_ms;  // after no answer, wait until then
+static char up_files[300] = UPDATE_FILES;
+
+static bool up_can_install(void) { return update_installable(&upi) && plat_update_place_ok(); }
+static void up_check(void) { ups_http = plat_http_get(UPDATE_API, 0); ups = ups_http ? UPS_ASKING : UPS_IDLE; up_asked = true; }
+static void up_get(void) { ups_http = plat_http_download(upi.file); ups = ups_http ? UPS_GETTING : UPS_FAILED; }
+static void up_install(void) {
+    app_save_now();
+    if (plat_install_update(up_data, up_len)) { plat_quit(); return; }
+    free(up_data); up_data = 0; up_len = 0; up_now = false;
+    ups = UPS_FAILED;
+}
+// The Update button: install it now, or open the release page when the app cannot do it itself.
+static void up_press(void) {
+    if (ups == UPS_FAILED || !up_can_install()) { plat_open_url(upi.page); return; }
+    up_now = true;
+    if (ups == UPS_NEWER) up_get();
+}
+static void update_tick(uint32_t ms, i64 now) {
+    HttpResp r;
+    switch (ups) {
+    case UPS_IDLE: {
+        bool due = !up_asked ? ms - boot_ms > 15000 : now - M.s.update_checked >= UPDATE_EVERY;
+        if (up_retry && (int32_t)(ms - up_retry) < 0) due = false;
+        if (due || up_tell) up_check();
+        break;
+    }
+    case UPS_ASKING: {
+        if (!plat_http_take(ups_http, &r)) break;
+        int k = update_read(r.status, r.body, UPDATE_ASSET, NM_VERSION, up_files, &upi);
+        free(r.body);
+        if (k == UPD_NO_NET || k == UPD_ODD) {
+            ups = UPS_IDLE; up_retry = ms + 3600000;
+            if (up_tell) say(k == UPD_NO_NET ? T("GitHub no respondió. ¿Hay internet?", "GitHub did not answer. Is the internet on?") : T("GitHub respondió algo raro. Se vuelve a intentar en una hora.", "GitHub answered something odd. Trying again in an hour."));
+            up_tell = false;
+            break;
+        }
+        up_retry = 0; M.s.update_checked = now; changed();
+        if (k == UPD_SAME) { ups = UPS_IDLE; if (up_tell) say(T("Ya tienes la versión más nueva.", "You already have the newest version.")); up_tell = false; break; }
+        up_tell = false;
+        ups = UPS_NEWER;
+        if (!M.s.update_ask && up_can_install()) up_get();
+        break;
+    }
+    case UPS_GETTING:
+        if (!plat_http_take(ups_http, &r)) break;
+        if (r.status == 200 && update_matches(&upi, r.body, r.len)) { up_data = r.body; up_len = r.len; ups = UPS_READY; }
+        else { free(r.body); ups = UPS_FAILED; up_now = false; }
+        break;
+    case UPS_READY:
+        if (should_block(&M, now)) break;
+        if (up_now || (!M.s.update_ask && !plat_main_visible())) up_install();
+        break;
+    case UPS_FAILED:
+        if (now - M.s.update_checked >= UPDATE_EVERY) ups = UPS_IDLE;     // try again tomorrow
+        break;
+    }
 }
 
 // ---- checks of your own files ----------------------------------------------------------
@@ -513,6 +585,23 @@ static void block_load(int id, int back) {
     for (int i = 0; i < M.n; i++) if (bz.id && M.t[i].block == bz.id) bz_set(M.t[i].id, true);
 }
 
+// The strip over the bottom buttons when there is a new version.
+static bool up_strip_shown(void) { return ups == UPS_NEWER || ups == UPS_GETTING || ups == UPS_READY || ups == UPS_FAILED; }
+static void update_strip(int y, bool block) {
+    Canvas *c = ui.c; char b[160];
+    const char *btn = 0;
+    if (ups == UPS_FAILED) { snprintf(b, sizeof b, T("No se pudo instalar la %s.", "Could not install %s."), upi.version); btn = T("Descargar", "Download"); }
+    else if (block) snprintf(b, sizeof b, T("La %s se instala cuando el gato se levante.", "%s installs once the cat gets up."), upi.version);
+    else if (up_now && ups == UPS_GETTING) snprintf(b, sizeof b, T("Descargando la %s...", "Downloading %s..."), upi.version);
+    else if (up_now) snprintf(b, sizeof b, "%s", T("Reiniciando...", "Restarting..."));
+    else { snprintf(b, sizeof b, T("Versión nueva: %s", "New version: %s"), upi.version); btn = up_can_install() ? T("Actualizar", "Update") : T("Descargar", "Download"); }
+    box(c, 8, y, APP_W - 16, 22, VANILLA, INK);
+    int bw = btn ? text_w(btn) + 16 : 0;
+    char tb[200];
+    text(c, text_fit(b, APP_W - 34 - bw, tb, sizeof tb), 15, y + 7, INK);
+    if (btn && button(APP_W - 12 - bw, y + 3, bw, 16, btn, B_MAIN)) up_press();
+}
+
 static void home(i64 now) {
     // the cat and how things stand
     bool block = should_block(&M, now), hours = in_hours(&M.s, now);
@@ -579,7 +668,7 @@ static void home(i64 now) {
     top += 20;
     int y = top + 4;
     static int list_scroll;
-    int list_h = APP_H - 34 - top;
+    int list_h = APP_H - 34 - top - (up_strip_shown() ? 26 : 0);
     int total = 0;
     for (int j = 0; j < k; j++) total += rows[j].task < 0 ? (j ? 18 : 14) : 30;
     if (hidden) total += 18;
@@ -675,6 +764,7 @@ static void home(i64 now) {
         text(c, T("Lo que tapa ahora y lo atrasado siempre sale.", "What covers now and anything late always shows."), px + 8, py + 92, MUTED);
         if (ui.in->pressed && !inside) filters_open = false;
     }
+    if (up_strip_shown()) { paper(c, top + list_h, APP_H - 34 - top - list_h); update_strip(APP_H - 34 - 24, block); }
     footer();
     if (button(8, APP_H - 27, 120, 20, T("+ Nueva tarea", "+ New task"), B_MAIN)) go(S_NEW);
     if (block && link_text(APP_W - 10 - text_w(T("Salida de emergencia", "Emergency exit")), APP_H - 20, T("Salida de emergencia", "Emergency exit"))) { exit_then_quit = false; go(S_EXIT); }
@@ -1055,7 +1145,38 @@ static void settings_screen(i64 now) {
     y += 18;
     snprintf(b, sizeof b, T("Tu mejor racha: %d días.", "Your best streak: %d days."), M.s.best_streak);
     label(12, y, b, MUTED); y += 14;
-    label(12, y, T("Not Meow 0.2.0 · libre y gratis", "Not Meow 0.2.0 · free and open source"), MUTED); y += 16;
+    // new versions
+    hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+    label(12, y, T("Versiones nuevas", "New versions"), MUTED); y += 12;
+    const char *modes[] = { T("Instalar sola", "Install by itself"), T("Solo avisarme", "Only tell me") };
+    int um = M.s.update_ask ? 1 : 0;
+    if (chips(12, y, modes, 2, &um)) { M.s.update_ask = um == 1; changed(); }
+    y += 22;
+    if (up_strip_shown()) {
+        if (ups == UPS_FAILED) snprintf(b, sizeof b, T("La %s no se pudo instalar sola. Puedes bajarla de su página.", "%s could not install by itself. You can get it from its page."), upi.version);
+        else snprintf(b, sizeof b, T("Hay una versión nueva: %s.", "There is a new version: %s."), upi.version);
+        y += wrap(12, y, APP_W - 24, b, INK, 2) + 2;
+        const char *bl = ups == UPS_FAILED || !up_can_install() ? T("Descargar", "Download") : T("Actualizar", "Update");
+        if (!(up_now && ups != UPS_FAILED) && button(12, y, text_w(bl) + 20, 18, bl, B_MAIN)) up_press();
+        if (link_text(text_w(bl) + 40, y + 4, T("Qué trae", "What is new"))) plat_open_url(upi.page);
+        y += 24;
+    } else {
+        if (ups == UPS_ASKING) snprintf(b, sizeof b, "%s", T("Preguntando a GitHub...", "Asking GitHub..."));
+        else if (M.s.update_checked) { char w[64]; fmt_when(M.s.update_checked, now, w, sizeof w); snprintf(b, sizeof b, T("Tienes la más nueva. Se revisó %s.", "You have the newest one. Checked %s."), w); }
+        else snprintf(b, sizeof b, "%s", T("Se revisa un rato después de abrir la app.", "It checks a little after the app opens."));
+        y += wrap(12, y, APP_W - 24, b, MUTED, 2) + 2;
+        if (ups == UPS_IDLE && link_text(12, y, T("Revisar ahora", "Check now"))) up_tell = true;
+        y += 16;
+    }
+    if (!plat_update_place_ok()) {
+#ifdef _WIN32
+        y += wrap(12, y, APP_W - 24, T("Para instalarlas sola, Not Meow tiene que estar en una carpeta donde pueda escribir, como Descargas o tu Escritorio.", "To install them by itself, Not Meow has to be in a folder it can write to, like Downloads or your Desktop."), MUTED, 3) + 4;
+#else
+        y += wrap(12, y, APP_W - 24, T("Para instalarlas sola, mueve Not Meow a la carpeta Aplicaciones.", "To install them by itself, move Not Meow to the Applications folder."), MUTED, 3) + 4;
+#endif
+    }
+    snprintf(b, sizeof b, T("Not Meow %s · libre y gratis", "Not Meow %s · free and open source"), NM_VERSION);
+    label(12, y, b, MUTED); y += 16;
     if (link_text(12, y, T("Ver otra vez la guía de inicio", "See the first steps again"))) { wel = 0; go(S_WELCOME); return; }
     y += 20;
     content_h = y;
@@ -1528,7 +1649,7 @@ void app_init(void) {
     if (M.s.luna && !M.s.luna_seen) luna_pending = true;
     if (!txt) { plat_autostart(M.s.autostart); changed(); }
     if (canvas_ready()) { enqueue(JOB_SELF, 0); }
-    last_planner = plat_ticks();
+    last_planner = plat_ticks(); boot_ms = plat_ticks();
     plat_bridge_register();
     go(S_HOME);
     if (!txt && !(d && d[0] == '1')) { wel = 0; go(S_WELCOME); }      // first time: the short guide
@@ -1565,6 +1686,7 @@ void app_tick(void) {
     if (after != before) changed();
     if (dirty && ms - dirty_at > 800) app_save_now();
     bridge_tick(ms, now);
+    update_tick(ms, now);
 }
 
 // ---- self tests: run by the CI against a pretend Canvas, through the real network code ----------
@@ -1610,7 +1732,56 @@ int app_selftest(const char *base) {
     n = r.status == 200 ? ical_events(r.body, time_of(2027, 1, 4, 0, 0, 0), time_of(2027, 1, 18, 0, 0, 0), ev, 64) : -1;
     fprintf(tlog, "%s calendar -> %d events\n", n == 8 ? "ok  " : "FAIL", n);
     fails += n != 8; free(r.body);
+    // a new version through the same network code: the pretend GitHub, a redirect and a binary file
+    snprintf(url, sizeof url, "%s/update/latest", base); fetch(url, 0, &r);
+    char files[300]; snprintf(files, sizeof files, "%s/update/file/", base);
+    UpdateInfo u; got = update_read(r.status, r.body, UPDATE_ASSET, NM_VERSION, files, &u); free(r.body);
+    bool uok = got == UPD_NEWER && update_installable(&u);
+    fprintf(tlog, "%s update -> %d version %s\n", uok ? "ok  " : "FAIL", got, u.version); fails += !uok;
+    if (uok) {
+        int id = plat_http_download(u.file); uint32_t t0 = plat_ticks();
+        while (id && !plat_http_take(id, &r)) { if (plat_ticks() - t0 > 60000) { r.status = -2; r.body = 0; r.len = 0; break; } plat_sleep(20); }
+        bool dok = id && r.status == 200 && update_matches(&u, r.body, r.len);
+        fprintf(tlog, "%s download -> http %d, %zu bytes\n", dok ? "ok  " : "FAIL", id ? r.status : -1, id ? r.len : 0); fails += !dok;
+        if (id) free(r.body);
+    }
     fprintf(tlog, "%d failed\n", fails);
     fclose(tlog);
     return fails;
+}
+
+int app_update_selftest(const char *base) {
+    char p[700]; snprintf(p, sizeof p, "%s/update-selftest.txt", plat_data_dir());
+    FILE *f = fopen(p, "w"); if (!f) return 99;
+    HttpResp r; char url[600], files[300];
+    snprintf(url, sizeof url, "%s/update/latest", base); fetch(url, 0, &r);
+    snprintf(files, sizeof files, "%s/update/file/", base);
+    UpdateInfo u; int k = update_read(r.status, r.body, UPDATE_ASSET, NM_VERSION, files, &u); free(r.body);
+    fprintf(f, "asked: %d, version %s, installable %d\n", k, u.version, update_installable(&u));
+    if (k != UPD_NEWER || !update_installable(&u)) { fclose(f); return 1; }
+    int id = plat_http_download(u.file); uint32_t t0 = plat_ticks();
+    while (!plat_http_take(id, &r)) { if (plat_ticks() - t0 > 60000) { fprintf(f, "no download\n"); fclose(f); return 2; } plat_sleep(20); }
+    bool same = r.status == 200 && update_matches(&u, r.body, r.len);
+    fprintf(f, "download: http %d, %zu bytes, matches %d\n", r.status, r.len, same);
+    fprintf(f, "place ok: %d\n", plat_update_place_ok());
+    if (!same || !plat_update_place_ok()) { free(r.body); fclose(f); return 3; }
+    bool put = plat_install_update(r.body, r.len);
+    fprintf(f, "installed and started: %d\n", put);
+    free(r.body); fclose(f);
+    return put ? 0 : 4;
+}
+void app_updated(void) {
+    char p[700]; snprintf(p, sizeof p, "%s/updated.txt", plat_data_dir());
+    char t[64]; int n = snprintf(t, sizeof t, "%s\n", NM_VERSION);
+    plat_write_file(p, t, (size_t)n);
+    char b[160]; snprintf(b, sizeof b, T("Not Meow se actualizó a la %s.", "Not Meow was updated to %s."), NM_VERSION);
+    say(b);
+}
+// For the pictures: a new version found, in a given state.
+void app_debug_update(const char *version, int state, bool now_pressed) {
+    memset(&upi, 0, sizeof upi);
+    str_copy(upi.version, version, sizeof upi.version);
+    str_copy(upi.file, UPDATE_FILES "v0.3.1/" UPDATE_ASSET, sizeof upi.file);
+    memset(upi.sha256, 'a', 64); upi.sha256[64] = 0;
+    ups = state; up_now = now_pressed;
 }

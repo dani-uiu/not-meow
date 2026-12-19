@@ -1,0 +1,17 @@
+{
+  "url": "https://api.github.com/repos/dani-uiu/not-meow/releases/1",
+  "html_url": "https://github.com/dani-uiu/not-meow/releases/tag/v0.3.0",
+  "tag_name": "v0.3.0",
+  "name": "Not Meow 0.3.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+    { "name": "NotMeow.exe", "size": 3, "digest": "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "browser_download_url": "https://github.com/dani-uiu/not-meow/releases/download/v0.3.0/NotMeow.exe" },
+    { "name": "NotMeow-mac.zip", "size": 341451, "digest": null,
+      "browser_download_url": "https://github.com/dani-uiu/not-meow/releases/download/v0.3.0/NotMeow-mac.zip" },
+    { "name": "otro.exe", "size": 3, "digest": "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "browser_download_url": "https://example.com/otro.exe" }
+  ],
+  "body": "Notas"
+}
