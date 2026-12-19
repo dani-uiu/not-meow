@@ -209,10 +209,11 @@ jobs:
         run: |
           D=$RUNNER_TEMP/nm-update; rm -rf "$D"; mkdir -p "$D"
           cp -R "build/Not Meow.app" "$D/"
-          NOTMEOW_UPDATE_FILE=$PWD/build/NotMeow-mac.zip python3 tests/fake_canvas.py 8766 & SRV=$!
-          sleep 2
+          NOTMEOW_UPDATE_FILE=$PWD/build/NotMeow-mac.zip python3 -u tests/fake_canvas.py 8765 & SRV=$!
+          for i in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:8765/update/latest && break; sleep 0.5; done
+          curl -s http://127.0.0.1:8765/update/latest | head -c 300; echo
           export NOTMEOW_DIR=$PWD/ci-update
-          S=0; "$D/Not Meow.app/Contents/MacOS/NotMeow" --update-selftest http://127.0.0.1:8766 || S=$?
+          S=0; "$D/Not Meow.app/Contents/MacOS/NotMeow" --update-selftest http://127.0.0.1:8765 || S=$?
           echo "exit $S"; cat ci-update/update-selftest.txt || true
           if [ $S -ne 0 ]; then kill $SRV; exit $S; fi
           for i in $(seq 30); do [ -f ci-update/updated.txt ] && break; sleep 1; done
