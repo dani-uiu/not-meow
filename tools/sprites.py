@@ -6,7 +6,7 @@ from paleta import SET as PALETA   # every opaque colour must come from the pale
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ART = os.path.join(ROOT, 'art')
 meta = json.load(open(os.path.join(ART, 'meta.json')))
-WHO = ['misifus', 'triki', 'dami', 'luna', 'higgs', 'molly']   # new cats go at the end: saves keep the number
+WHO = ['misifus', 'triki', 'dami', 'luna', 'higgs', 'molly', 'felix', 'pulga', 'panpan']   # new cats go at the end: saves keep the number
 ANIM = ['reposo', 'sorpresa', 'llegar', 'echado', 'molesto', 'dormido', 'irse']   # Luna has 'menear' in place of 'sorpresa'
 EMO = ['neutral', 'molesto', 'contento', 'sueno', 'sorpresa']
 ICON = ['timer', 'listo', 'huella', 'archivo', 'escuela', 'commit', 'testigo', 'candado', 'corazon',

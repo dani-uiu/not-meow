@@ -5,7 +5,7 @@ var NM = (() => {
     noche: '#1F1A24', sombra: '#34283A', contorno: '#543A42', ciruela: '#7A6870', hueso: '#E0D5C5',
     papel: '#F3ECDF', nata: '#FBF6EA', blanco: '#FFFDF8', acento: '#DC6250', peligro: '#A8433A', hoja: '#5C8A5C', oreja: '#F2A4A4', vainilla: '#FCE4C2',
   };
-  const NOMBRES = { misifus: 'Misifus', triki: 'Triki', dami: 'Dami', luna: 'Luna', higgs: 'Higgs', molly: 'Molly' };
+  const NOMBRES = { misifus: 'Misifus', triki: 'Triki', dami: 'Dami', luna: 'Luna', higgs: 'Higgs', molly: 'Molly', felix: 'Felix', pulga: 'Pulga', panpan: 'Pan-Pan' };
   const SUGERIDOS = ['youtube.com', 'tiktok.com', 'instagram.com', 'x.com', 'reddit.com', 'facebook.com', 'netflix.com', 'twitch.tv'];
 
   // "https://www.YouTube.com/watch?v=1" -> "youtube.com"; null if it does not look like a website.

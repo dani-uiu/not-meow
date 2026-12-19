@@ -12,7 +12,7 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ART, EXT = os.path.join(ROOT, 'art'), os.path.join(ROOT, 'extension')
-WHO = ['misifus', 'triki', 'dami', 'luna', 'higgs', 'molly']
+WHO = ['misifus', 'triki', 'dami', 'luna', 'higgs', 'molly', 'felix', 'pulga', 'panpan']
 ANIMS = ['llegar', 'echado', 'molesto']
 FACES = ['contento', 'molesto', 'neutral', 'sorpresa', 'sueno']   # the sitting cat in the little window
 ICONS = ['candado', 'listo', 'huella', 'timer']

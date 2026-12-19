@@ -31,8 +31,8 @@ static void o_str(Out *o, const char *s) {
 static void o_int(Out *o, long long v) { char t[32]; snprintf(t, sizeof t, "%lld", v); o_raw(o, t); }
 
 static const char *who_name(int who) {
-    static const char *n[] = { "misifus", "triki", "dami", "luna", "higgs", "molly" };
-    return who >= 0 && who < 6 ? n[who] : "misifus";
+    static const char *n[] = { "misifus", "triki", "dami", "luna", "higgs", "molly", "felix", "pulga", "panpan" };
+    return who >= 0 && who < (int)(sizeof n / sizeof *n) ? n[who] : "misifus";
 }
 
 int bridge_state(const Model *m, i64 now, int lang, char *out, int cap) {

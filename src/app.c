@@ -941,19 +941,18 @@ static void settings_screen(i64 now) {
     char b[300];
     // the cat
     label(12, y, T("Tu gato", "Your cat"), MUTED); y += 12;
-    static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_LUNA };
-    static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly" };
-    int cats = M.s.luna ? 6 : 5;
-    for (int i = 0; i < cats; i++) {
-        int who = order[i], x = 12 + i * 46;
+    static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN, WHO_LUNA };
+    static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan" };
+    int cats = M.s.luna ? 9 : 8;
+    for (int i = 0; i < cats; i++) {   // rows of six: the cell and its name under it
+        int who = order[i], x = 12 + (i % 6) * 46, cy = y + (i / 6) * 64;
         const SprSet *s = spr_sit(who, who == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
-        if (who == M.s.who) { rect(ui.c, x, y - ui.scroll, 44, 44, CREAM); frame(ui.c, x, y - ui.scroll, 44, 44, ACCENT); }
-        spr_draw(ui.c, s, 0, x + (44 - s->w) / 2, y + 42 - s->h - ui.scroll, false);
-        if (hit(x, y, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
+        if (who == M.s.who) { rect(ui.c, x, cy - ui.scroll, 44, 44, CREAM); frame(ui.c, x, cy - ui.scroll, 44, 44, ACCENT); }
+        spr_draw(ui.c, s, 0, x + (44 - s->w) / 2, cy + 42 - s->h - ui.scroll, false);
+        if (hit(x, cy, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
+        label(x + (44 - text_w(names[who])) / 2, cy + 48, names[who], who == M.s.who ? INK : MUTED);
     }
-    y += 48;
-    for (int i = 0; i < cats; i++) { int who = order[i]; label(12 + i * 46 + (44 - text_w(names[who])) / 2, y, names[who], who == M.s.who ? INK : MUTED); }
-    y += 18;
+    y += ((cats + 5) / 6) * 64 + 2;
     // hours
     label(12, y, T("Horario de oficina", "Office hours"), MUTED); y += 12;
     const char *from = T("de", "from"), *to = T("a", "to");
@@ -1191,16 +1190,16 @@ static void welcome_screen(i64 now) {
         text(ui.c, T("Un gato que tapa lo que te distrae.", "A cat that covers what distracts you."), 12, y, INK); y += 16;
         y += wrap(12, y, APP_W - 24, T("Mientras tengas pendientes, el gato se echa encima de las apps y páginas que elijas. Cuando terminas, se va solo. Elige tu gato.",
                                        "While you have things to do, the cat lies on the apps and websites you pick. When you finish, it leaves by itself. Pick your cat."), MUTED, 5) + 8;
-        static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_LUNA };
-        static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly" };
-        int cats = M.s.luna ? 6 : 5;
-        for (int i = 0; i < cats; i++) {
-            int who = order[i], x = 12 + i * 46;
+        static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN, WHO_LUNA };
+        static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan" };
+        int cats = M.s.luna ? 9 : 8;
+        for (int i = 0; i < cats; i++) {   // rows of six, like in Settings
+            int who = order[i], x = 12 + (i % 6) * 46, cy = y + (i / 6) * 64;
             const SprSet *sp = spr_sit(who, who == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
-            if (who == M.s.who) { rect(ui.c, x, y, 44, 44, CREAM); frame(ui.c, x, y, 44, 44, ACCENT); }
-            spr_draw(ui.c, sp, 0, x + (44 - sp->w) / 2, y + 42 - sp->h, false);
-            if (hit(x, y, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
-            label(x + (44 - text_w(names[who])) / 2, y + 48, names[who], who == M.s.who ? INK : MUTED);
+            if (who == M.s.who) { rect(ui.c, x, cy, 44, 44, CREAM); frame(ui.c, x, cy, 44, 44, ACCENT); }
+            spr_draw(ui.c, sp, 0, x + (44 - sp->w) / 2, cy + 42 - sp->h, false);
+            if (hit(x, cy, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
+            label(x + (44 - text_w(names[who])) / 2, cy + 48, names[who], who == M.s.who ? INK : MUTED);
         }
     } else if (wel == 1) {
         text(ui.c, T("¿Qué apps tapa el gato?", "Which apps does the cat cover?"), 12, y, INK); y += 16;
