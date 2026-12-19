@@ -1,7 +1,8 @@
 // Not Meow: the extension's background. It keeps a line open to the Not Meow
 // app on this computer and writes what the cat is doing where the pages see it.
 'use strict';
-importScripts('comun.js');
+// Chrome runs this as a service worker and loads comun.js here; Firefox lists comun.js before it.
+if (typeof importScripts === 'function') importScripts('comun.js');
 const HOST = 'dev.daniui.notmeow';
 let linea = null;
 let tapaba = false;

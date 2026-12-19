@@ -3,6 +3,7 @@
 //   host_posix --state blocking|triki|free|old DIR   writes navegador.json the way the app does
 //                                     (triki: blocking, with Triki as the cat)
 //   host_posix --manifest EXE DIR              writes the Chrome manifest into DIR
+//   host_posix --manifest-firefox EXE DIR      the same for Firefox
 // Started by a browser (any other arguments), it is the host and reads NOTMEOW_DIR.
 #include "../src/bridge.h"
 #include <stdio.h>
@@ -41,9 +42,9 @@ int main(int argc, char **argv) {
         snprintf(p, sizeof p, "%s/" BRIDGE_STATE_FILE, argv[3]);
         return write_file(p, js, (size_t)n) ? 0 : 1;
     }
-    if (argc == 4 && !strcmp(argv[1], "--manifest")) {
+    if (argc == 4 && (!strcmp(argv[1], "--manifest") || !strcmp(argv[1], "--manifest-firefox"))) {
         char js[4096], p[800];
-        int n = bridge_manifest(argv[2], false, js, sizeof js);
+        int n = bridge_manifest(argv[2], !strcmp(argv[1], "--manifest-firefox"), js, sizeof js);
         snprintf(p, sizeof p, "%s/" BRIDGE_NAME ".json", argv[3]);
         return write_file(p, js, (size_t)n) ? 0 : 1;
     }

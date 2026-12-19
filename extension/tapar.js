@@ -124,16 +124,20 @@
     if (raiz || !NM.tapar(estado, sitios, host)) return;
     raiz = document.createElement('not-meow-gato');
     sombra = raiz.attachShadow({ mode: 'closed' });
-    sombra.innerHTML = `<style>${CSS}</style>
-      <div class="velo" role="dialog" aria-modal="true">
-        <div class="lugar">
-          <div class="gato" aria-hidden="true"></div>
-          <div class="tarjeta"><div class="dentro">
-            <div class="banda"><h1></h1></div>
-            <div class="cuerpo"><p class="quedan"></p><ul></ul><hr><p class="pie"></p><button type="button"></button></div>
-          </div></div>
-        </div>
-      </div>`;
+    // built from elements, not from markup: nothing from the page or the app is ever read as HTML
+    const el = (tag, clase, hijos = []) => { const e = document.createElement(tag); if (clase) e.className = clase; e.append(...hijos); return e; };
+    const estilo = document.createElement('style'); estilo.textContent = CSS;
+    const boton = el('button'); boton.type = 'button';
+    const velo = el('div', 'velo', [el('div', 'lugar', [
+      el('div', 'gato'),
+      el('div', 'tarjeta', [el('div', 'dentro', [
+        el('div', 'banda', [el('h1')]),
+        el('div', 'cuerpo', [el('p', 'quedan'), el('ul'), el('hr'), el('p', 'pie'), boton]),
+      ])]),
+    ])]);
+    velo.setAttribute('role', 'dialog'); velo.setAttribute('aria-modal', 'true');
+    velo.querySelector('.gato').setAttribute('aria-hidden', 'true');
+    sombra.append(estilo, velo);
     llenar(sombra);
     const gato = sombra.querySelector('.gato');
     echarGato(false);

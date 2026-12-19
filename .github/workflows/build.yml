@@ -33,17 +33,47 @@ jobs:
         run: npm install --prefix tests/extension
       - name: Cover a page and take pictures
         run: node tests/extension/e2e.mjs --ext extension --data ci-ext --out ext-shots --host build/host_posix
-      - name: Pack the extension
+      - name: Pack the extension for Chrome and for Firefox
         run: |
           pip install pillow >/dev/null
           python3 tools/extension.py --zip not-meow-chrome.zip
+          python3 tools/extension.py --firefox-zip not-meow-firefox.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: extension
           path: |
             not-meow-chrome.zip
+            not-meow-firefox.zip
             ext-shots/*.png
+
+  # The same extension in Firefox, with the Firefox the build machine has.
+  firefox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the helper and the Firefox version
+        run: |
+          make host
+          pip install pillow >/dev/null
+          python3 tools/extension.py --firefox ext-firefox
+      - name: Check it the way addons.mozilla.org does
+        run: npx --yes addons-linter ext-firefox
+      - name: Cover a page and take pictures
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: |
+          firefox --version
+          npm install --prefix tests/extension
+          node tests/extension/e2e-firefox.mjs --ext ext-firefox --data ci-ext-ff --out ext-shots-ff --host build/host_posix --firefox "$(which firefox)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firefox-shots
+          path: ext-shots-ff/*.png
 
   windows:
     runs-on: windows-latest
@@ -196,7 +226,7 @@ jobs:
   # A tag like v0.1.0 makes a draft release with both downloads. It stays a draft until someone publishes it by hand.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [checks, extension, windows, mac]
+    needs: [checks, extension, firefox, windows, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -220,4 +250,4 @@ jobs:
         run: |
           V=${GITHUB_REF_NAME#v}
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Not Meow $V" --notes "" \
-            dl/windows/NotMeow.exe "$(find dl/mac -name NotMeow-mac.zip | head -1)" dl/extension/not-meow-chrome.zip
+            dl/windows/NotMeow.exe "$(find dl/mac -name NotMeow-mac.zip | head -1)" dl/extension/not-meow-chrome.zip dl/extension/not-meow-firefox.zip

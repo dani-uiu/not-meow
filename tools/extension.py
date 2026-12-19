@@ -3,6 +3,11 @@
 
   python3 tools/extension.py              copies the cats and icons from art/ into extension/
   python3 tools/extension.py --zip OUT    also packs extension/ for Chrome into OUT (a .zip)
+  python3 tools/extension.py --firefox DIR   writes the Firefox version into DIR
+  python3 tools/extension.py --firefox-zip OUT   packs the Firefox version into OUT, ready for addons.mozilla.org
+
+Firefox takes the same files with its own manifest: a background page in place
+of Chrome's service worker, its own id, and no Chrome key.
 
 The cats in the extension are the same pictures as in the app: arriving, lying
 down and annoyed, and sitting with each face, for every cat.
@@ -47,6 +52,43 @@ def pictures():
         shutil.copyfile(os.path.join(ART, f'icon_{i}.png'), os.path.join(EXT, 'iconos', i + '.png'))
 
 
+FIREFOX_ID = 'not-meow@daniui.dev'      # the same id the app's helper lets in (src/bridge.h)
+
+
+def firefox_manifest():
+    m = json.load(open(os.path.join(EXT, 'manifest.json')))
+    m.pop('key', None)
+    m['background'] = {'scripts': ['comun.js', 'fondo.js']}
+    m['browser_specific_settings'] = {'gecko': {
+        'id': FIREFOX_ID,
+        'strict_min_version': '140.0',
+        'data_collection_permissions': {'required': ['none']},
+    }}
+    return m
+
+
+def firefox(out):
+    if os.path.exists(out):
+        shutil.rmtree(out)
+    shutil.copytree(EXT, out)
+    with open(os.path.join(out, 'manifest.json'), 'w') as f:
+        json.dump(firefox_manifest(), f, indent=2, ensure_ascii=False)
+        f.write('\n')
+
+
+def pack_firefox(out):
+    # addons.mozilla.org wants the manifest at the top of the zip, not inside a folder
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+        for base, _, files in os.walk(EXT):
+            for f in sorted(files):
+                p = os.path.join(base, f)
+                rel = os.path.relpath(p, EXT)
+                if rel == 'manifest.json':
+                    z.writestr(rel, json.dumps(firefox_manifest(), indent=2, ensure_ascii=False) + '\n')
+                else:
+                    z.write(p, rel)
+
+
 def pack(out):
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         for base, _, files in os.walk(EXT):
@@ -59,3 +101,7 @@ if __name__ == '__main__':
     pictures()
     if len(sys.argv) > 2 and sys.argv[1] == '--zip':
         pack(sys.argv[2])
+    elif len(sys.argv) > 2 and sys.argv[1] == '--firefox':
+        firefox(sys.argv[2])
+    elif len(sys.argv) > 2 and sys.argv[1] == '--firefox-zip':
+        pack_firefox(sys.argv[2])
