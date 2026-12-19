@@ -210,13 +210,13 @@ jobs:
           NOTMEOW_UPDATE_FILE=$PWD/build/NotMeow-mac.zip python3 tests/fake_canvas.py 8766 & SRV=$!
           sleep 2
           export NOTMEOW_DIR=$PWD/ci-update
-          "$D/Not Meow.app/Contents/MacOS/NotMeow" --update-selftest http://127.0.0.1:8766; S=$?
-          cat ci-update/update-selftest.txt
+          S=0; "$D/Not Meow.app/Contents/MacOS/NotMeow" --update-selftest http://127.0.0.1:8766 || S=$?
+          echo "exit $S"; cat ci-update/update-selftest.txt || true
           if [ $S -ne 0 ]; then kill $SRV; exit $S; fi
           for i in $(seq 30); do [ -f ci-update/updated.txt ] && break; sleep 1; done
           sleep 3
           ls -la "$D"
-          kill $SRV; pkill -x NotMeow || true
+          kill $SRV || true; pkill -x NotMeow || true
           [ -f ci-update/updated.txt ] || { echo "the new version did not start"; exit 1; }
           echo "updated to: $(cat ci-update/updated.txt)"
           codesign -v "$D/Not Meow.app" && echo "signature ok"
