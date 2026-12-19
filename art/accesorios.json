@@ -1,0 +1,88 @@
+{
+ "acc": [
+  {
+   "key": "mono",
+   "dx": -4,
+   "dy": -2,
+   "lying": true,
+   "streak": 0
+  },
+  {
+   "key": "flor",
+   "dx": 14,
+   "dy": -2,
+   "lying": true,
+   "streak": 0
+  },
+  {
+   "key": "gorrito",
+   "dx": 2,
+   "dy": -2,
+   "lying": true,
+   "streak": 0
+  },
+  {
+   "key": "lentes",
+   "dx": 1,
+   "dy": 9,
+   "lying": true,
+   "streak": 0
+  },
+  {
+   "key": "collar",
+   "dx": 1,
+   "dy": 17,
+   "lying": false,
+   "streak": 0
+  },
+  {
+   "key": "bufanda",
+   "dx": -1,
+   "dy": 16,
+   "lying": true,
+   "streak": 0
+  },
+  {
+   "key": "medalla",
+   "dx": 4,
+   "dy": 17,
+   "lying": false,
+   "streak": 7
+  },
+  {
+   "key": "birrete",
+   "dx": -2,
+   "dy": -2,
+   "lying": true,
+   "streak": 30
+  },
+  {
+   "key": "corona",
+   "dx": 2,
+   "dy": -2,
+   "lying": true,
+   "streak": 100
+  }
+ ],
+ "beds": [
+  {
+   "key": "caja",
+   "bx": 1,
+   "by": -7,
+   "fx": 1,
+   "fy": 1
+  },
+  {
+   "key": "cojin",
+   "bx": 1,
+   "by": -2
+  },
+  {
+   "key": "canasta",
+   "bx": 1,
+   "by": -4,
+   "fx": 1,
+   "fy": 1
+  }
+ ]
+}

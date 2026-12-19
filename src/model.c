@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "nm.h"
+#include "shop.h"
 #include "sprites.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -272,6 +273,7 @@ void task_finish(Model *m, Task *t, int how, i64 now) {
     if (t->state != ST_PENDING) return;
     t->state = ST_DONE; t->how = how; t->done_at = now;
     m->s.day_good = true;
+    coins_add(&m->s, coins_for(t), now);
 }
 void task_give_up(Model *m, Task *t, i64 now) {
     if (t->state != ST_PENDING) return;
@@ -281,6 +283,7 @@ void task_give_up(Model *m, Task *t, i64 now) {
 void emergency_exit(Model *m, i64 now) {
     m->s.pause_until = now + 3600;
     m->s.day_bad = true;
+    m->s.turn_until = 0;                       // the turn it cut gives no croquetas
     m->s.streak = 0;
 }
 
@@ -372,6 +375,8 @@ char *model_write(const Model *m) {
     kv_i(&b, "canvas_import", s->canvas_import); kv_i(&b, "autostart", s->autostart);
     kv_i(&b, "view_ahead", s->view_ahead); kv_i(&b, "view_back", s->view_back); kv_i(&b, "view_hide_done", s->view_hide_done);
     kv_i(&b, "update_ask", s->update_ask); kv_i(&b, "update_checked", s->update_checked);
+    kv_i(&b, "coins", s->coins); kv_i(&b, "coins_today", s->coins_today); kv_i(&b, "coins_day", s->coins_day);
+    kv_i(&b, "owned", s->owned); kv_i(&b, "wear", s->wear); kv_i(&b, "bed", s->bed); kv_i(&b, "turn_until", s->turn_until);
     for (int i = 0; i < s->apps; i++) { put_s(&b, "[app]\n"); kv_s(&b, "id", s->app[i].id); kv_s(&b, "name", s->app[i].name); }
     for (int i = 0; i < s->blocks; i++) {
         const Block *k = &s->block[i];
@@ -451,6 +456,8 @@ void model_read(Model *m, const char *text) {
             I("pause_until", s->pause_until); I("canvas_import", s->canvas_import); I("autostart", s->autostart);
             I("view_ahead", s->view_ahead); I("view_back", s->view_back); I("view_hide_done", s->view_hide_done);
             I("update_ask", s->update_ask); I("update_checked", s->update_checked);
+            I("coins", s->coins); I("coins_today", s->coins_today); I("coins_day", s->coins_day);
+            I("owned", s->owned); I("wear", s->wear); I("bed", s->bed); I("turn_until", s->turn_until);
         } else if (sec == SEC_APP && a) {
             if (0) {} S("id", a->id); S("name", a->name);
         } else if (sec == SEC_BLOCK && bk) {

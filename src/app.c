@@ -11,6 +11,7 @@
 #include "totp.h"
 #include "bridge.h"
 #include "update.h"
+#include "shop.h"
 #include "vendor/qrcodegen.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -288,11 +289,19 @@ bool cat_step(Cat *k, uint32_t now) {
     }
     return moved;
 }
+// What your cat wears and sleeps on (Luna keeps her bandana).
+static int my_acc(void) { return M.s.who == WHO_LUNA ? -1 : worn_acc(&M.s); }
+static int my_bed(void) { return M.s.who == WHO_LUNA ? -1 : worn_bed(&M.s); }
 void cat_draw(Canvas *c, const Cat *k) {
     clear(c, 0);
     if (k->gone) return;
     const SprSet *s = spr_anim(M.s.who, k->anim);
-    spr_draw(c, s, k->frame, (CAT_W - s->w) / 2, CAT_EDGE - s->ay, false);
+    int x = (CAT_W - s->w) / 2, y = CAT_EDGE - s->ay;
+    bool lying = k->anim == AN_ECHADO || k->anim == AN_MOLESTO || k->anim == AN_DORMIDO;
+    const SprBed *b = lying ? spr_bed(my_bed()) : 0;
+    if (b) spr_draw(c, b->back, 0, x + b->bx, CAT_EDGE + b->by, false);
+    spr_draw_dressed(c, s, k->frame, x, y, false, my_acc(), false);
+    if (b && b->front) spr_draw(c, b->front, 0, x + b->fx, CAT_EDGE + b->fy, false);
 }
 
 bool app_blocking(void) { return should_block(&M, plat_now()); }
@@ -308,7 +317,7 @@ bool app_blocks(const char *id) {
 }
 
 static int screen;
-enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA, S_WELCOME, S_PLAN, S_BLOCK };
+enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA, S_WELCOME, S_PLAN, S_BLOCK, S_SHOP };
 static void go(int s);
 static int open_task;
 void app_poked(void) { if (screen != S_TASK && screen != S_NEW && screen != S_EXIT) go(S_HOME); plat_show_main(); }
@@ -450,7 +459,7 @@ static void footer(void) { band(APP_H - 34, 34, false); }
 static void corner_cat(int emo) {
     const SprSet *cat = spr_sit(M.s.who, emo);
     Canvas one = canvas_new(cat->w, cat->h); clear(&one, 0);
-    spr_draw(&one, cat, 0, 0, 0, false);
+    spr_draw_dressed(&one, cat, 0, 0, 0, false, my_acc(), true);
     int S = 2, x0 = APP_W - 12 - cat->w * S, y0 = APP_H - 10 - cat->h * S;
     for (int x = 2; x < cat->w * S - 2; x++) put(ui.c, x0 + x, y0 + cat->h * S, SHADOW);   // its shadow
     for (int y = 0; y < cat->h; y++) for (int x = 0; x < cat->w; x++) { u32 v = one.px[y * cat->w + x]; if (v >> 24) rect(ui.c, x0 + x * S, y0 + y * S, S, S, v); }
@@ -585,6 +594,15 @@ static void block_load(int id, int back) {
     for (int i = 0; i < M.n; i++) if (bz.id && M.t[i].block == bz.id) bz_set(M.t[i].id, true);
 }
 
+// One croqueta, 7x5, for the count of them.
+static void croqueta(int x, int y) {
+    static const char *rows[] = { ".kkkkk.", "khllhhk", "khhhhhk", ".kkkkk." };
+    for (int r = 0; r < 4; r++) for (int k = 0; k < 7; k++) {
+        char ch = rows[r][k];
+        if (ch != '.') put(ui.c, x + k, y + r - ui.scroll, ch == 'k' ? INK : ch == 'l' ? 0xFFD2AE8Eu : 0xFF7E5440u);
+    }
+}
+
 // The strip over the bottom buttons when there is a new version.
 static bool up_strip_shown(void) { return ups == UPS_NEWER || ups == UPS_GETTING || ups == UPS_READY || ups == UPS_FAILED; }
 static void update_strip(int y, bool block) {
@@ -612,13 +630,24 @@ static void home(i64 now) {
     const Block *br = !block && M.s.apps && now >= M.s.pause_until ? block_resting(&M, now, &rest_until) : 0;
     const SprSet *cat = spr_sit(M.s.who, emo);
     band(0, 44, true);
-    spr_draw(ui.c, cat, 0, 10, 45 - cat->h, false);
+    spr_draw_dressed(ui.c, cat, 0, 10, 45 - cat->h, false, my_acc(), true);
     text(ui.c, "Not Meow", 52, 12, INK);
     char b[200];
+    int cx = 52;
     if (M.s.streak) {
         draw_icon(spr_icon(IC_HUELLA), 52, 26);
-        snprintf(b, sizeof b, M.s.streak == 1 ? T("1 día seguido", "1 day in a row") : T("%d días seguidos", "%d days in a row"), M.s.streak);
+        snprintf(b, sizeof b, M.s.streak == 1 ? T("1 día", "1 day") : T("%d días", "%d days"), M.s.streak);
         text(ui.c, b, 70, 27, MUTED);
+        cx = 70 + text_w(b) + 10;
+    }
+    {   // the croquetas: a press opens the shop
+        snprintf(b, sizeof b, "%d", M.s.coins);
+        int w = 9 + text_w(b);
+        bool over = hit(cx - 2, 24, w + 4, 14);
+        if (over) ui.hand = true;
+        croqueta(cx, 28);
+        text(ui.c, b, cx + 10, 27, over ? INK : MUTED);
+        if (over && ui.in->pressed) { go(S_SHOP); return; }
     }
     if (button(APP_W - WIN_BUTTONS_W - 6 - 62, 12, 62, 18, T("Ajustes", "Settings"), B_PLAIN)) go(S_SETTINGS);
     const char *state;
@@ -1038,7 +1067,7 @@ static void settings_screen(i64 now) {
         int who = order[i], x = 12 + (i % 6) * 46, cy = y + (i / 6) * 64;
         const SprSet *s = spr_sit(who, who == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
         if (who == M.s.who) { rect(ui.c, x, cy - ui.scroll, 44, 44, CREAM); frame(ui.c, x, cy - ui.scroll, 44, 44, ACCENT); }
-        spr_draw(ui.c, s, 0, x + (44 - s->w) / 2, cy + 42 - s->h - ui.scroll, false);
+        spr_draw_dressed(ui.c, s, 0, x + (44 - s->w) / 2, cy + 42 - s->h - ui.scroll, false, who == M.s.who && who != WHO_LUNA ? worn_acc(&M.s) : -1, true);
         if (hit(x, cy, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
         label(x + (44 - text_w(names[who])) / 2, cy + 48, names[who], who == M.s.who ? INK : MUTED);
     }
@@ -1541,6 +1570,92 @@ static void window_buttons(void) {
     ui.scroll = ks;
 }
 
+// ---- the shop ---------------------------------------------------------------------------
+static void shop_row(int it, int y, i64 now) {
+    (void)now;
+    const Item *i = shop_item(it);
+    Canvas *c = ui.c;
+    bool owned = item_owned(&M.s, it), on = item_is_bed(it) ? worn_bed(&M.s) == it - IT_BED0 : worn_acc(&M.s) == it;
+    int ry = y - ui.scroll;
+    box(c, 8, ry, APP_W - 16, 30, on ? VANILLA : CREAM, owned ? INK : SHADOW);
+    box(c, 13, ry + 3, 24, 24, PAPER, 0);
+    if (item_is_bed(it)) {                                   // a bed is wide: show it smaller, every other pixel
+        const SprBed *b = spr_bed(it - IT_BED0);
+        Canvas one = canvas_new(52, 20); clear(&one, 0);
+        spr_draw(&one, b->back, 0, 1, 2, false);
+        if (b->front) spr_draw(&one, b->front, 0, b->fx, 2 + b->fy - b->by, false);
+        for (int yy = 0; yy < 10; yy++) for (int xx = 0; xx < 26; xx++) { u32 v = one.px[(yy * 2) * 52 + xx * 2]; if (v >> 24) put(c, 12 + xx, ry + 10 + yy, v); }
+        canvas_free(&one);
+    } else {
+        const SprSet *p = spr_acc(it)->pic;
+        spr_draw(c, p, 0, 25 - p->w / 2, ry + 15 - p->h / 2, false);
+    }
+    const char *name = es() ? i->es : i->en;
+    text(c, name, 44, ry + 5, owned ? INK : MUTED);
+    char sub[120];
+    if (i->streak && !owned) snprintf(sub, sizeof sub, T("Con una racha de %d días (tu mejor: %d)", "With a %d-day streak (your best: %d)"), i->streak, M.s.best_streak);
+    else if (i->streak) snprintf(sub, sizeof sub, T("Ganado con una racha de %d días", "Earned with a %d-day streak"), i->streak);
+    else if (owned) snprintf(sub, sizeof sub, "%s", on ? T("Lo trae puesto", "Wearing it") : T("Ya es tuyo", "Already yours"));
+    else snprintf(sub, sizeof sub, T("%d croquetas", "%d croquetas"), i->price);
+    if (item_is_bed(it) && owned) snprintf(sub, sizeof sub, "%s", on ? T("Ahí duerme", "Sleeps on it") : T("Ya es tuya", "Already yours"));
+    text(c, sub, 44, ry + 16, MUTED);
+    const char *bl = 0; int style = B_PLAIN;
+    if (owned) bl = on ? T("Quitar", "Take off") : T("Poner", "Put on");
+    else if (!i->streak) { bl = T("Comprar", "Buy"); style = M.s.coins >= i->price ? B_MAIN : B_PLAIN; }
+    if (!bl) return;
+    int bw = text_w(bl) + 18;
+    if (button(APP_W - 14 - bw, y + 6, bw, 18, bl, style)) {
+        char msg2[160];
+        if (owned) { shop_wear(&M.s, it); changed(); return; }
+        int r = shop_buy(&M.s, it);
+        if (r == BUY_SHORT) { snprintf(msg2, sizeof msg2, T("Te faltan %d croquetas.", "You need %d more croquetas."), i->price - M.s.coins); say(msg2); return; }
+        if (r == BUY_OK) {
+            shop_wear(&M.s, it); changed();
+            static const char *cats[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan" };
+            if (item_is_bed(it)) snprintf(msg2, sizeof msg2, T("%s ya tiene dónde dormir.", "%s has a new bed."), cats[M.s.who]);
+            else snprintf(msg2, sizeof msg2, T("%s ya lo trae puesto.", "%s is wearing it now."), cats[M.s.who]);
+            say(msg2);
+        }
+    }
+}
+static int shop_h;
+static void shop_screen(i64 now) {
+    if (over_area(0, 104, APP_W, APP_H - 104)) ui.scroll -= ui.in->wheel;
+    if (ui.scroll > shop_h - (APP_H - 104)) ui.scroll = shop_h - (APP_H - 104);
+    if (ui.scroll < 0) ui.scroll = 0;
+    Canvas *c = ui.c; char b[160];
+    int y = 112;
+    label(12, y, T("Accesorios", "Accessories"), MUTED); y += 12;
+    for (int it = 0; it < ACC_N; it++) { shop_row(it, y, now); y += 33; }
+    y += 6;
+    label(12, y, T("Camitas", "Beds"), MUTED); y += 12;
+    for (int it = IT_BED0; it < IT_N; it++) { shop_row(it, y, now); y += 33; }
+    shop_h = y - 104 + 8;
+    // the top stays: the cat with what it wears, and your croquetas
+    int s = ui.scroll; ui.scroll = 0;
+    paper(c, 0, 104);
+    title_bar(T("Tienda", "Shop"));
+    box(c, 8, 38, APP_W - 16, 62, CREAM, INK);
+    const SprSet *sit = spr_sit(M.s.who, EMO_CONTENTO);
+    spr_draw_dressed(c, sit, 0, 16, 96 - sit->h, false, my_acc(), true);
+    const SprSet *lie = spr_anim(M.s.who, AN_ECHADO);
+    const SprBed *bed = spr_bed(my_bed());
+    int lx = 56, edge = 88;
+    hline(c, lx - 2, edge, 64, MUTED);                            // a window's top edge for it to lie on
+    if (bed) spr_draw(c, bed->back, 0, lx + bed->bx, edge + bed->by, false);
+    spr_draw_dressed(c, lie, 0, lx, edge - lie->ay, false, my_acc(), false);
+    if (bed && bed->front) spr_draw(c, bed->front, 0, lx + bed->fx, edge + bed->fy, false);
+    croqueta(132, 50);
+    snprintf(b, sizeof b, T("%d croquetas", "%d croquetas"), M.s.coins);
+    text(c, b, 143, 49, INK);
+    int left = COINS_DAY_MAX - (M.s.coins_day == day_key(now) ? M.s.coins_today : 0);
+    snprintf(b, sizeof b, T("Hoy puedes ganar %d más.", "You can earn %d more today."), left);
+    text_wrap(c, b, 132, 62, APP_W - 144, MUTED, 2);
+    text_wrap(c, T("Se ganan al terminar tareas y turnos.", "Earned by finishing tasks and turns."), 132, 74, APP_W - 144, MUTED, 2);
+    hline(c, 8, 104, APP_W - 16, SHADOW);
+    ui.scroll = s;
+}
+
 bool app_frame(Canvas *c, const Input *in) {
     i64 now = plat_now();
     ui_begin(c, in);
@@ -1562,6 +1677,7 @@ bool app_frame(Canvas *c, const Input *in) {
     case S_WELCOME: welcome_screen(now); break;
     case S_PLAN: plan_screen(now); break;
     case S_BLOCK: block_screen(now); break;
+    case S_SHOP: shop_screen(now); break;
     }
     (void)sc;
     if (msg[0] && (int32_t)(msg_until - plat_ticks()) > 0) {
@@ -1656,7 +1772,10 @@ void app_init(void) {
 }
 void app_tick(void) {
     i64 now = plat_now(); uint32_t ms = plat_ticks();
+    static int coins_seen = -1;
+    if (coins_seen < 0) coins_seen = M.s.coins;
     day_roll(&M, now);
+    coins_turns(&M, now);
     int before = 0; for (int i = 0; i < M.n; i++) before += M.t[i].state == ST_PENDING;
     tick_rules(&M, now);
     if (ms - last_local > 10000) {
@@ -1684,6 +1803,12 @@ void app_tick(void) {
     start_job();
     int after = 0; for (int i = 0; i < M.n; i++) after += M.t[i].state == ST_PENDING;
     if (after != before) changed();
+    if (M.s.coins > coins_seen) {                       // finished something: say what it gave
+        char cb[80]; int got = M.s.coins - coins_seen;
+        snprintf(cb, sizeof cb, got == 1 ? T("+1 croqueta", "+1 croqueta") : T("+%d croquetas", "+%d croquetas"), got);
+        say(cb); changed();
+    }
+    coins_seen = M.s.coins;
     if (dirty && ms - dirty_at > 800) app_save_now();
     bridge_tick(ms, now);
     update_tick(ms, now);

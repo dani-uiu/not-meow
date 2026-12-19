@@ -9,6 +9,7 @@
 #include "../src/sprites.h"
 #include "../src/bridge.h"
 #include "../src/update.h"
+#include "../src/shop.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -521,9 +522,60 @@ static void test_update(void) {
     free(gh);
 }
 
+static void test_shop(void) {
+    Model m; model_defaults(&m);
+    i64 now = at(2027, 1, 13, 10, 0);
+    CHECK(m.s.coins == 0);
+    Task *t = task_add(&m); t->kind = KIND_DELIVER; t->free = FREE_CANVAS; t->created = now; t->due = now + 3600;
+    task_finish(&m, t, HOW_CANVAS, now);
+    CHECK(m.s.coins == 10);
+    t = task_add(&m); t->kind = KIND_TIME; t->minutes = 50; t->created = now; t->due = now;
+    task_finish(&m, t, HOW_TIMER, now);
+    CHECK(m.s.coins == 20);
+    t = task_add(&m); t->kind = KIND_DELIVER; t->free = FREE_WITNESS; t->created = now; t->due = now;
+    task_finish(&m, t, HOW_WITNESS_LATE, now);
+    CHECK(m.s.coins == 20);                                // freed by itself: nothing
+    t = task_add(&m); t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = now; t->due = now;
+    task_finish(&m, t, HOW_FILE, now); task_finish(&m, t, HOW_FILE, now);
+    CHECK(m.s.coins == 30);                                // once per task
+    CHECK(coins_add(&m.s, 500, now) == COINS_DAY_MAX - 30 && m.s.coins == COINS_DAY_MAX);   // the day's limit
+    CHECK(coins_add(&m.s, 5, now + 3600) == 0);
+    CHECK(coins_add(&m.s, 5, at(2027, 1, 14, 9, 0)) == 5 && m.s.coins == COINS_DAY_MAX + 5);  // a new day
+    // buying and wearing
+    m.s.coins = 100;
+    CHECK(!item_owned(&m.s, ACC_MONO) && worn_acc(&m.s) == -1);
+    CHECK(shop_buy(&m.s, ACC_LENTES) == BUY_OK && m.s.coins == 0 && item_owned(&m.s, ACC_LENTES));
+    CHECK(shop_buy(&m.s, ACC_LENTES) == BUY_HAVE);
+    CHECK(shop_buy(&m.s, ACC_MONO) == BUY_SHORT && m.s.coins == 0);
+    CHECK(shop_buy(&m.s, ACC_CORONA) == BUY_STREAK);
+    CHECK(!shop_wear(&m.s, ACC_MONO));
+    CHECK(shop_wear(&m.s, ACC_LENTES) && worn_acc(&m.s) == ACC_LENTES);
+    CHECK(shop_wear(&m.s, ACC_LENTES) && worn_acc(&m.s) == -1);          // a second press takes it off
+    m.s.best_streak = 7;
+    CHECK(item_owned(&m.s, ACC_MEDALLA) && !item_owned(&m.s, ACC_BIRRETE));
+    CHECK(shop_wear(&m.s, ACC_MEDALLA) && worn_acc(&m.s) == ACC_MEDALLA);
+    m.s.coins = 200;
+    CHECK(shop_buy(&m.s, IT_BED0 + BED_COJIN) == BUY_OK && shop_wear(&m.s, IT_BED0 + BED_COJIN));
+    CHECK(worn_bed(&m.s) == BED_COJIN && worn_acc(&m.s) == ACC_MEDALLA);   // a bed and an accessory at once
+    // it is saved
+    char *txt = model_write(&m); Model back; model_read(&back, txt); free(txt);
+    CHECK(back.s.coins == m.s.coins && back.s.owned == m.s.owned && worn_bed(&back.s) == BED_COJIN && worn_acc(&back.s) == ACC_MEDALLA);
+    // a work turn that ends with the cat on gives croquetas; an emergency exit in it gives none
+    Model w; model_defaults(&w);
+    str_copy(w.s.app[0].id, "notepad.exe", sizeof w.s.app[0].id); w.s.apps = 1;
+    Block *b = block_add(&w.s); b->days = 0x7F; b->start = 16 * 60; b->end = 19 * 60; b->work = 50; b->rest = 10;
+    Task *x = task_add(&w); x->kind = KIND_DELIVER; x->free = FREE_FILE; x->created = at(2027, 1, 13, 9, 0); x->due = at(2027, 1, 20, 23, 59); x->block = b->id;
+    CHECK(coins_turns(&w, at(2027, 1, 13, 16, 10)) == 0 && w.s.turn_until == at(2027, 1, 13, 16, 50));
+    CHECK(coins_turns(&w, at(2027, 1, 13, 16, 55)) == COINS_TURN && w.s.coins == COINS_TURN && !w.s.turn_until);
+    CHECK(coins_turns(&w, at(2027, 1, 13, 16, 58)) == 0);                // the break gives nothing more
+    CHECK(coins_turns(&w, at(2027, 1, 13, 17, 5)) == 0 && w.s.turn_until);
+    emergency_exit(&w, at(2027, 1, 13, 17, 10));
+    CHECK(coins_turns(&w, at(2027, 1, 13, 17, 55)) == 0 && w.s.coins == COINS_TURN);
+}
+
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
-    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update();
+    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update(); test_shop();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

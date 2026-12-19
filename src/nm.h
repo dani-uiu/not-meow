@@ -78,6 +78,11 @@ typedef struct {
     bool view_hide_done;       // the home list leaves out what is done or was given up
     bool update_ask;           // new versions: only tell, do not install by itself
     i64 update_checked;        // the last time GitHub answered about new versions
+    int coins;                 // croquetas to spend in the shop
+    int coins_today, coins_day;   // what today gave so far, and which day that is (yyyymmdd)
+    unsigned owned;            // shop items bought, one bit each (shop.h)
+    int wear, bed;             // what the cat wears and sleeps on: item + 1, 0 nothing
+    i64 turn_until;            // the work turn the cat is in ends then (for its croquetas); 0: none
 } Settings;
 
 #define TASKS_MAX 200

@@ -1,8 +1,8 @@
 // Made by tools/sprites.py from the pictures in art/. Do not edit by hand.
 #include "sprites.h"
 
-static const u32 pal[96] = {0x00000000u,0xAAFFFDF8u,0xFF543A42u,0xFF9A8E7Cu,0xFFF2A4A4u,0xFF524842u,0xFF34283Au,0xFF86BA68u,0xFFFFFDF8u,0xFF5C8A5Cu,0xFFF3ECDFu,0xFFE8808Eu,0xFFB8B1BDu,0xFF7A6870u,0x9FFFFDF8u,0xEF543A42u,0x6AFFFDF8u,0x9F543A42u,0x35FFFDF8u,0x4F543A42u,0xE3FFFDF8u,0xDFFFFDF8u,0xCDFFFDF8u,0xBCFFFDF8u,0x76FFFDF8u,0xB2543A42u,0xB29A8E7Cu,0xB2F2A4A4u,0xB2524842u,0xB27A6870u,0xB234283Au,0xB2F3ECDFu,0xB2E8808Eu,0xB2B8B1BDu,0x3BFFFDF8u,0x59543A42u,0x599A8E7Cu,0x59F2A4A4u,0x59524842u,0x597A6870u,0x5934283Au,0x59F3ECDFu,0x59E8808Eu,0x59B8B1BDu,0xFFE69046u,0xFF837365u,0xFFFBF6EAu,0xFFE6D260u,0xFFB39C4Eu,0xFF5F606Cu,0xB2E69046u,0xB2837365u,0xB2FBF6EAu,0xB25F606Cu,0x59E69046u,0x59837365u,0x59FBF6EAu,0x595F606Cu,0xFFEEA862u,0xFFC46C36u,0xFFFCE4C2u,0xFFF5C993u,0xFFD2AE8Eu,0xB2EEA862u,0xB2C46C36u,0xB2FCE4C2u,0xB2F5C993u,0xB2D2AE8Eu,0x59EEA862u,0x59C46C36u,0x59FCE4C2u,0x59F5C993u,0x59D2AE8Eu,0xFF3D3C4Au,0xFF7E5440u,0xFFDC6250u,0xFFE0D5C5u,0xB23D3C4Au,0xB2E0D5C5u,0x593D3C4Au,0x59E0D5C5u,0xFFA8C8EEu,0xFF6890CCu,0xB2FFFDF8u,0x59FFFDF8u,0xFF1F1A24u,0xB27E5440u,0xB21F1A24u,0x597E5440u,0x591F1A24u,0xFF8B8E9Eu,0xB28B8E9Eu,0x598B8E9Eu,0xEF1F1A24u,0x9F1F1A24u,0x4F1F1A24u};
-static const u8 rle[357498] = {
+static const u32 pal[97] = {0x00000000u,0xAAFFFDF8u,0xFF543A42u,0xFF9A8E7Cu,0xFFF2A4A4u,0xFF524842u,0xFF34283Au,0xFF86BA68u,0xFFFFFDF8u,0xFF5C8A5Cu,0xFFF3ECDFu,0xFFE8808Eu,0xFFB8B1BDu,0xFF7A6870u,0x9FFFFDF8u,0xEF543A42u,0x6AFFFDF8u,0x9F543A42u,0x35FFFDF8u,0x4F543A42u,0xE3FFFDF8u,0xDFFFFDF8u,0xCDFFFDF8u,0xBCFFFDF8u,0x76FFFDF8u,0xB2543A42u,0xB29A8E7Cu,0xB2F2A4A4u,0xB2524842u,0xB27A6870u,0xB234283Au,0xB2F3ECDFu,0xB2E8808Eu,0xB2B8B1BDu,0x3BFFFDF8u,0x59543A42u,0x599A8E7Cu,0x59F2A4A4u,0x59524842u,0x597A6870u,0x5934283Au,0x59F3ECDFu,0x59E8808Eu,0x59B8B1BDu,0xFFE69046u,0xFF837365u,0xFFFBF6EAu,0xFFE6D260u,0xFFB39C4Eu,0xFF5F606Cu,0xB2E69046u,0xB2837365u,0xB2FBF6EAu,0xB25F606Cu,0x59E69046u,0x59837365u,0x59FBF6EAu,0x595F606Cu,0xFFEEA862u,0xFFC46C36u,0xFFFCE4C2u,0xFFF5C993u,0xFFD2AE8Eu,0xB2EEA862u,0xB2C46C36u,0xB2FCE4C2u,0xB2F5C993u,0xB2D2AE8Eu,0x59EEA862u,0x59C46C36u,0x59FCE4C2u,0x59F5C993u,0x59D2AE8Eu,0xFF3D3C4Au,0xFF7E5440u,0xFFDC6250u,0xFFE0D5C5u,0xB23D3C4Au,0xB2E0D5C5u,0x593D3C4Au,0x59E0D5C5u,0xFFA8C8EEu,0xFF6890CCu,0xB2FFFDF8u,0x59FFFDF8u,0xFF1F1A24u,0xB27E5440u,0xB21F1A24u,0x597E5440u,0x591F1A24u,0xFF8B8E9Eu,0xB28B8E9Eu,0x598B8E9Eu,0xEF1F1A24u,0x9F1F1A24u,0x4F1F1A24u,0xFFA8433Au};
+static const u8 rle[358510] = {
 114,0,1,1,16,0,1,1,17,0,1,1,1,2,1,1,14,0,1,1,1,2,1,1,15,0,1,1,1,2,1,3,1,2,2,1,10,0,2,1,
 1,2,1,3,1,2,1,1,14,0,1,1,1,2,2,3,2,2,10,1,2,2,2,3,1,2,1,1,13,0,1,1,1,2,5,3,10,2,5,3,
 1,2,1,1,12,0,1,1,1,2,1,3,2,4,14,3,2,4,1,3,1,2,1,1,12,0,1,1,1,2,1,3,3,4,2,3,1,5,2,3,
@@ -8940,370 +8940,593 @@ static const u8 rle[357498] = {
 3,60,7,58,1,2,1,8,2,10,2,2,2,10,1,8,1,2,2,59,5,58,8,60,5,58,2,59,1,2,1,8,2,10,2,2,3,10,1,8,
 1,2,6,58,8,60,6,58,1,2,1,8,3,10,1,2,1,0,1,2,3,10,1,8,2,2,5,58,2,60,2,58,2,60,5,58,2,2,1,8,
 3,10,1,2,2,0,1,2,4,10,2,8,3,2,10,58,3,2,2,8,4,10,1,2,3,0,1,2,5,10,3,8,10,2,3,8,5,10,1,2,
-5,0,2,2,6,10,10,8,6,10,2,2,8,0,22,2,5,0,
+5,0,2,2,6,10,10,8,6,10,2,2,8,0,22,2,5,0,2,2,5,0,3,2,1,8,1,75,1,2,1,0,1,2,2,75,2,2,3,75,
+1,2,2,75,1,96,2,2,1,75,1,96,1,2,1,0,1,2,2,96,3,2,5,0,2,2,1,0,3,2,1,0,1,2,1,4,1,11,1,4,
+2,2,1,11,1,47,1,11,2,2,1,4,1,11,1,4,1,2,1,0,3,2,1,0,5,0,2,2,9,0,1,2,2,46,1,2,7,0,2,2,
+2,46,2,2,5,0,1,2,6,44,1,2,3,0,1,2,8,59,1,2,1,0,1,2,10,44,2,2,10,59,1,2,6,2,2,0,7,2,4,0,
+1,2,2,0,1,2,4,0,2,2,4,0,4,2,4,0,2,2,4,0,1,2,2,0,1,2,4,0,2,2,4,0,1,2,2,0,1,2,4,0,
+7,2,2,0,6,2,15,2,12,75,2,2,3,96,1,2,4,47,1,2,3,96,1,2,1,0,4,2,1,47,1,8,1,47,1,48,4,2,5,0,
+1,2,1,47,3,48,1,2,9,0,4,2,5,0,1,0,16,2,1,0,1,2,2,82,1,81,2,82,1,81,2,82,1,81,2,82,1,81,2,82,
+1,81,1,82,2,2,16,82,1,2,1,0,12,2,3,82,1,2,14,0,1,2,1,81,1,82,1,2,14,0,1,2,2,82,1,2,14,0,1,2,
+1,81,1,82,1,2,14,0,4,2,1,0,2,2,6,0,3,2,1,82,1,2,4,0,1,2,1,82,1,2,1,0,1,2,1,82,1,2,2,0,
+1,2,1,82,1,2,3,0,1,2,1,82,2,2,1,82,1,2,5,0,1,2,2,47,1,2,5,0,1,2,1,47,1,8,1,47,1,48,1,2,
+4,0,1,2,1,47,3,48,1,2,5,0,4,2,3,0,9,0,2,2,15,0,3,2,2,85,3,2,9,0,3,2,8,85,3,2,3,0,3,2,
+14,85,3,2,3,0,3,2,8,73,4,2,1,47,6,0,1,2,9,73,1,2,1,0,1,47,8,0,9,2,2,0,1,47,18,0,1,2,1,47,
+1,2,17,0,1,2,1,48,1,2,1,0,1,2,3,0,1,2,3,0,1,2,3,0,2,2,1,47,1,2,1,0,1,2,1,47,1,2,1,0,
+1,2,1,47,1,2,1,0,2,2,3,47,1,2,3,47,1,2,3,47,2,2,1,47,1,75,2,47,1,82,3,47,1,75,2,47,2,2,11,48,
+14,2,2,0,46,2,3,0,1,2,46,74,1,2,1,0,1,2,48,74,2,2,48,74,2,2,48,74,2,2,48,74,2,2,48,74,2,2,48,74,
+2,2,48,74,2,2,48,74,2,2,48,74,2,2,48,74,1,2,51,2,48,62,2,2,48,62,2,2,19,62,11,74,18,62,2,2,48,62,2,2,
+48,62,51,2,4,0,42,2,6,0,2,2,42,75,2,2,3,0,1,2,46,75,1,2,1,0,1,2,48,75,2,2,48,75,2,2,48,75,2,2,
+1,96,46,75,1,96,1,2,1,0,1,2,2,96,41,75,2,96,1,2,4,0,2,2,42,96,2,2,6,0,42,2,4,0,1,0,1,2,48,5,
+2,2,48,5,2,2,48,5,2,2,48,5,2,2,48,5,2,2,48,5,1,2,51,2,48,62,2,2,48,74,2,2,3,62,3,3,3,62,3,3,
+3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,2,2,3,62,3,3,3,62,3,3,3,62,3,3,3,62,
+3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,2,2,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,
+3,3,3,62,3,3,3,62,3,3,3,62,2,2,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,
+3,62,3,3,3,62,2,2,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,
+2,2,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,2,2,3,3,3,62,
+3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,2,2,3,3,3,62,3,3,3,62,3,3,
+3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,3,3,3,62,1,2,1,0,48,2,1,0,
 };
 static const unsigned short ms_misifus_reposo[] = {260,260,260,260,260,260,260,260,700,110,500};
 static const unsigned off_misifus_reposo[] = {0,720,1446,2152,2858,3584,4322,5028,5728,6448,7124};
+static const signed char ear_misifus_reposo[] = {6,3,6,3,6,4,6,4,6,3,6,3,6,4,6,4,6,3,6,3,6,3};
 static const unsigned short ms_misifus_sorpresa[] = {600,90,90,90,900,400};
 static const unsigned off_misifus_sorpresa[] = {7844,8564,9284,10004,10724,11444};
+static const signed char ear_misifus_sorpresa[] = {6,6,6,4,6,3,6,4,6,6,6,6};
 static const unsigned short ms_misifus_llegar[] = {70,70,70,70,120,110,110,400};
 static const unsigned off_misifus_llegar[] = {12164,12898,13630,14362,15094,15780,16500,17250};
+static const signed char ear_misifus_llegar[] = {9,10,9,20,9,29,9,36,9,42,9,41,9,40,6,43};
 static const unsigned short ms_misifus_echado[] = {500,420,420,500};
 static const unsigned off_misifus_echado[] = {17928,18660,19402,20136};
+static const signed char ear_misifus_echado[] = {9,8,9,8,9,8,9,8};
 static const unsigned short ms_misifus_molesto[] = {300,140,140,140,140,300,160,300};
 static const unsigned off_misifus_molesto[] = {20880,21542,22188,22844,23488,24142,24806,25444};
+static const signed char ear_misifus_molesto[] = {6,11,6,11,6,11,6,11,6,11,6,11,6,12,6,11};
 static const unsigned short ms_misifus_dormido[] = {260,260,260,260,260,260,260,260};
 static const unsigned off_misifus_dormido[] = {26106,26880,27654,28430,29204,29974,30744,31516};
+static const signed char ear_misifus_dormido[] = {9,16,9,16,9,16,9,16,9,16,9,16,9,16,9,16};
 static const unsigned short ms_misifus_irse[] = {500,120,80,80,80,80,500};
 static const unsigned off_misifus_irse[] = {32286,33018,33688,34422,35158,35894,36630};
+static const signed char ear_misifus_irse[] = {9,40,9,42,9,37,9,30,9,22,9,14,-1,-1};
 static const unsigned short ms_triki_reposo[] = {260,260,260,260,260,260,260,260,700,110,500};
 static const unsigned off_triki_reposo[] = {36666,37376,38094,38792,39490,40208,40938,41636,42326,43036,43706};
+static const signed char ear_triki_reposo[] = {6,3,6,3,6,4,6,4,6,3,6,3,6,4,6,4,6,3,6,3,6,3};
 static const unsigned short ms_triki_sorpresa[] = {600,90,90,90,900,400};
 static const unsigned off_triki_sorpresa[] = {44416,45126,45822,46518,47214,47910};
+static const signed char ear_triki_sorpresa[] = {6,6,6,4,6,3,6,4,6,6,6,6};
 static const unsigned short ms_triki_llegar[] = {70,70,70,70,120,110,110,400};
 static const unsigned off_triki_llegar[] = {48620,49388,50154,50920,51686,52398,53148,53934};
+static const signed char ear_triki_llegar[] = {9,10,9,20,9,29,9,36,9,42,9,41,9,40,6,43};
 static const unsigned short ms_triki_echado[] = {500,420,420,500};
 static const unsigned off_triki_echado[] = {54648,55416,56190,56960};
+static const signed char ear_triki_echado[] = {9,8,9,8,9,8,9,8};
 static const unsigned short ms_triki_molesto[] = {300,140,140,140,140,300,160,300};
 static const unsigned off_triki_molesto[] = {57740,58438,59116,59804,60480,61166,61866,62538};
+static const signed char ear_triki_molesto[] = {6,11,6,11,6,11,6,11,6,11,6,11,6,12,6,11};
 static const unsigned short ms_triki_dormido[] = {260,260,260,260,260,260,260,260};
 static const unsigned off_triki_dormido[] = {63236,64050,64864,65680,66494,67304,68114,68926};
+static const signed char ear_triki_dormido[] = {9,16,9,16,9,16,9,16,9,16,9,16,9,16,9,16};
 static const unsigned short ms_triki_irse[] = {500,120,80,80,80,80,500};
 static const unsigned off_triki_irse[] = {69736,70508,71208,71982,72758,73534,74310};
+static const signed char ear_triki_irse[] = {9,40,9,42,9,37,9,30,9,22,9,14,-1,-1};
 static const unsigned short ms_dami_reposo[] = {260,260,260,260,260,260,260,260,700,110,500};
 static const unsigned off_dami_reposo[] = {74346,75066,75796,76506,77216,77946,78688,79398,80100,80820,81496};
+static const signed char ear_dami_reposo[] = {6,3,6,3,6,4,6,4,6,3,6,3,6,4,6,4,6,3,6,3,6,3};
 static const unsigned short ms_dami_sorpresa[] = {600,90,90,90,900,400};
 static const unsigned off_dami_sorpresa[] = {82216,82936,83656,84376,85096,85816};
+static const signed char ear_dami_sorpresa[] = {6,6,6,4,6,3,6,4,6,6,6,6};
 static const unsigned short ms_dami_llegar[] = {70,70,70,70,120,110,110,400};
 static const unsigned off_dami_llegar[] = {86536,87274,88010,88746,89482,90172,90896,91650};
+static const signed char ear_dami_llegar[] = {9,10,9,20,9,29,9,36,9,42,9,41,9,40,6,43};
 static const unsigned short ms_dami_echado[] = {500,420,420,500};
 static const unsigned off_dami_echado[] = {92332,93068,93810,94548};
+static const signed char ear_dami_echado[] = {9,8,9,8,9,8,9,8};
 static const unsigned short ms_dami_molesto[] = {300,140,140,140,140,300,160,300};
 static const unsigned off_dami_molesto[] = {95296,95962,96608,97264,97908,98562,99230,99872};
+static const signed char ear_dami_molesto[] = {6,11,6,11,6,11,6,11,6,11,6,11,6,12,6,11};
 static const unsigned short ms_dami_dormido[] = {260,260,260,260,260,260,260,260};
 static const unsigned off_dami_dormido[] = {100538,101316,102094,102874,103652,104426,105200,105976};
+static const signed char ear_dami_dormido[] = {9,16,9,16,9,16,9,16,9,16,9,16,9,16,9,16};
 static const unsigned short ms_dami_irse[] = {500,120,80,80,80,80,500};
 static const unsigned off_dami_irse[] = {106750,107486,108160,108898,109638,110378,111118};
+static const signed char ear_dami_irse[] = {9,40,9,42,9,37,9,30,9,22,9,14,-1,-1};
 static const unsigned short ms_luna_reposo[] = {600,300,140,140,140,500,110,400};
 static const unsigned off_luna_reposo[] = {111154,111832,112498,113196,113874,114572,115250,115884};
+static const signed char ear_luna_reposo[] = {11,3,11,4,11,3,11,3,11,3,11,3,11,3,11,3};
 static const unsigned short ms_luna_menear[] = {120,120,120,120,120,120,120,120};
 static const unsigned off_luna_menear[] = {116562,117268,117954,118640,119314,120020,120706,121392};
+static const signed char ear_luna_menear[] = {6,3,6,3,6,4,6,4,6,3,6,3,6,4,6,4};
 static const unsigned short ms_luna_llegar[] = {70,70,70,70,120,110,110,400};
 static const unsigned off_luna_llegar[] = {122066,122694,123322,123950,124578,125158,125726,126336};
+static const signed char ear_luna_llegar[] = {9,8,9,18,9,27,9,34,14,40,14,39,14,38,14,38};
 static const unsigned short ms_luna_echado[] = {500,420,420,500};
 static const unsigned off_luna_echado[] = {126910,127506,128102,128698};
+static const signed char ear_luna_echado[] = {14,6,14,6,14,6,14,6};
 static const unsigned short ms_luna_molesto[] = {300,160,160,160,300};
 static const unsigned off_luna_molesto[] = {129294,129854,130390,130954,131482};
+static const signed char ear_luna_molesto[] = {14,6,14,7,14,6,14,7,14,6};
 static const unsigned short ms_luna_dormido[] = {260,260,260,260,260,260,260,260};
 static const unsigned off_luna_dormido[] = {132042,132672,133302,133932,134560,135186,135812,136438};
+static const signed char ear_luna_dormido[] = {14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14};
 static const unsigned short ms_luna_irse[] = {500,120,80,80,80,80,500};
 static const unsigned off_luna_irse[] = {137062,137688,138280,138916,139552,140188,140824};
+static const signed char ear_luna_irse[] = {9,38,9,40,9,35,9,28,9,20,9,12,-1,-1};
 static const unsigned short ms_higgs_reposo[] = {260,260,260,260,260,260,260,260,700,110,500};
 static const unsigned off_higgs_reposo[] = {140860,141698,142540,143362,144184,145026,145880,146702,147522,148360,149166};
+static const signed char ear_higgs_reposo[] = {6,3,6,3,6,4,6,4,6,3,6,3,6,4,6,4,6,3,6,3,6,3};
 static const unsigned short ms_higgs_sorpresa[] = {600,90,90,90,900,400};
 static const unsigned off_higgs_sorpresa[] = {150004,150842,151680,152518,153356,154194};
+static const signed char ear_higgs_sorpresa[] = {6,6,6,4,6,3,6,4,6,6,6,6};
 static const unsigned short ms_higgs_llegar[] = {70,70,70,70,120,110,110,400};
 static const unsigned off_higgs_llegar[] = {155032,155884,156734,157584,158434,159232,160064,160936};
+static const signed char ear_higgs_llegar[] = {9,10,9,20,9,29,9,36,9,42,9,41,9,40,6,43};
 static const unsigned short ms_higgs_echado[] = {500,420,420,500};
 static const unsigned off_higgs_echado[] = {161750,162600,163464,164320};
+static const signed char ear_higgs_echado[] = {9,8,9,8,9,8,9,8};
 static const unsigned short ms_higgs_molesto[] = {300,140,140,140,140,300,160,300};
 static const unsigned off_higgs_molesto[] = {165182,165980,166770,167570,168350,169140,169948,170724};
+static const signed char ear_higgs_molesto[] = {6,11,6,11,6,11,6,11,6,11,6,11,6,12,6,11};
 static const unsigned short ms_higgs_dormido[] = {260,260,260,260,260,260,260,260};
 static const unsigned off_higgs_dormido[] = {171522,172422,173322,174228,175132,176028,176924,177826};
+static const signed char ear_higgs_dormido[] = {9,16,9,16,9,16,9,16,9,16,9,16,9,16,9,16};
 static const unsigned short ms_higgs_irse[] = {500,120,80,80,80,80,500};
 static const unsigned off_higgs_irse[] = {178726,179576,180358,181214,182072,182930,183788};
+static const signed char ear_higgs_irse[] = {9,40,9,42,9,37,9,30,9,22,9,14,-1,-1};
 static const unsigned short ms_molly_reposo[] = {260,260,260,260,260,260,260,260,700,110,500};
 static const unsigned off_molly_reposo[] = {183824,184646,185472,186278,187084,187910,188748,189554,190358,191180,191970};
+static const signed char ear_molly_reposo[] = {6,3,6,3,6,4,6,4,6,3,6,3,6,4,6,4,6,3,6,3,6,3};
 static const unsigned short ms_molly_sorpresa[] = {600,90,90,90,900,400};
 static const unsigned off_molly_sorpresa[] = {192792,193614,194436,195258,196080,196902};
+static const signed char ear_molly_sorpresa[] = {6,6,6,4,6,3,6,4,6,6,6,6};
 static const unsigned short ms_molly_llegar[] = {70,70,70,70,120,110,110,400};
 static const unsigned off_molly_llegar[] = {197724,198568,199410,200252,201094,201884,202710,203574};
+static const signed char ear_molly_llegar[] = {9,10,9,20,9,29,9,36,9,42,9,41,9,40,6,43};
 static const unsigned short ms_molly_echado[] = {500,420,420,500};
 static const unsigned off_molly_echado[] = {204384,205226,206082,206930};
+static const signed char ear_molly_echado[] = {9,8,9,8,9,8,9,8};
 static const unsigned short ms_molly_molesto[] = {300,140,140,140,140,300,160,300};
 static const unsigned off_molly_molesto[] = {207784,208578,209364,210160,210936,211722,212526,213300};
+static const signed char ear_molly_molesto[] = {6,11,6,11,6,11,6,11,6,11,6,11,6,12,6,11};
 static const unsigned short ms_molly_dormido[] = {260,260,260,260,260,260,260,260};
 static const unsigned off_molly_dormido[] = {214094,214990,215886,216788,217688,218580,219472,220370};
+static const signed char ear_molly_dormido[] = {9,16,9,16,9,16,9,16,9,16,9,16,9,16,9,16};
 static const unsigned short ms_molly_irse[] = {500,120,80,80,80,80,500};
 static const unsigned off_molly_irse[] = {221266,222112,222890,223742,224596,225450,226304};
+static const signed char ear_molly_irse[] = {9,40,9,42,9,37,9,30,9,22,9,14,-1,-1};
 static const unsigned short ms_felix_reposo[] = {260,260,260,260,260,260,260,260,700,110,500};
 static const unsigned off_felix_reposo[] = {226340,226934,227536,228122,228708,229310,229924,230510,231088,231682,232232};
+static const signed char ear_felix_reposo[] = {6,3,6,3,6,4,6,4,6,3,6,3,6,4,6,4,6,3,6,3,6,3};
 static const unsigned short ms_felix_sorpresa[] = {600,90,90,90,900,400};
 static const unsigned off_felix_sorpresa[] = {232826,233420,234014,234608,235202,235796};
+static const signed char ear_felix_sorpresa[] = {6,6,6,4,6,3,6,4,6,6,6,6};
 static const unsigned short ms_felix_llegar[] = {70,70,70,70,120,110,110,400};
 static const unsigned off_felix_llegar[] = {236390,237004,237616,238228,238840,239404,240000,240628};
+static const signed char ear_felix_llegar[] = {9,10,9,20,9,29,9,36,9,42,9,41,9,40,6,43};
 static const unsigned short ms_felix_echado[] = {500,420,420,500};
 static const unsigned off_felix_echado[] = {241182,241790,242414,243026};
+static const signed char ear_felix_echado[] = {9,8,9,8,9,8,9,8};
 static const unsigned short ms_felix_molesto[] = {300,140,140,140,140,300,160,300};
 static const unsigned off_felix_molesto[] = {243646,244184,244716,245258,245786,246324,246866,247380};
+static const signed char ear_felix_molesto[] = {6,11,6,11,6,11,6,11,6,11,6,11,6,12,6,11};
 static const unsigned short ms_felix_dormido[] = {260,260,260,260,260,260,260,260};
 static const unsigned off_felix_dormido[] = {247918,248568,249218,249872,250524,251172,251820,252472};
+static const signed char ear_felix_dormido[] = {9,16,9,16,9,16,9,16,9,16,9,16,9,16,9,16};
 static const unsigned short ms_felix_irse[] = {500,120,80,80,80,80,500};
 static const unsigned off_felix_irse[] = {253122,253730,254278,254890,255504,256118,256732};
+static const signed char ear_felix_irse[] = {9,40,9,42,9,37,9,30,9,22,9,14,-1,-1};
 static const unsigned short ms_pulga_reposo[] = {260,260,260,260,260,260,260,260,700,110,500};
 static const unsigned off_pulga_reposo[] = {256768,257434,258108,258762,259416,260090,260776,261430,262076,262742,263364};
+static const signed char ear_pulga_reposo[] = {6,3,6,3,6,4,6,4,6,3,6,3,6,4,6,4,6,3,6,3,6,3};
 static const unsigned short ms_pulga_sorpresa[] = {600,90,90,90,900,400};
 static const unsigned off_pulga_sorpresa[] = {264030,264696,265362,266028,266694,267360};
+static const signed char ear_pulga_sorpresa[] = {6,6,6,4,6,3,6,4,6,6,6,6};
 static const unsigned short ms_pulga_llegar[] = {70,70,70,70,120,110,110,400};
 static const unsigned off_pulga_llegar[] = {268026,268680,269332,269984,270636,271238,271874,272542};
+static const signed char ear_pulga_llegar[] = {9,10,9,20,9,29,9,36,9,42,9,41,9,40,6,43};
 static const unsigned short ms_pulga_echado[] = {500,420,420,500};
 static const unsigned off_pulga_echado[] = {273140,273788,274452,275104};
+static const signed char ear_pulga_echado[] = {9,8,9,8,9,8,9,8};
 static const unsigned short ms_pulga_molesto[] = {300,140,140,140,140,300,160,300};
 static const unsigned off_pulga_molesto[] = {275764,276346,276922,277508,278080,278662,279248,279806};
+static const signed char ear_pulga_molesto[] = {6,11,6,11,6,11,6,11,6,11,6,11,6,12,6,11};
 static const unsigned short ms_pulga_dormido[] = {260,260,260,260,260,260,260,260};
 static const unsigned off_pulga_dormido[] = {280388,281082,281776,282474,283170,283862,284554,285250};
+static const signed char ear_pulga_dormido[] = {9,16,9,16,9,16,9,16,9,16,9,16,9,16,9,16};
 static const unsigned short ms_pulga_irse[] = {500,120,80,80,80,80,500};
 static const unsigned off_pulga_irse[] = {285944,286596,287186,287842,288500,289158,289816};
+static const signed char ear_pulga_irse[] = {9,40,9,42,9,37,9,30,9,22,9,14,-1,-1};
 static const unsigned short ms_panpan_reposo[] = {260,260,260,260,260,260,260,260,700,110,500};
 static const unsigned off_panpan_reposo[] = {289852,290518,291192,291846,292500,293174,293860,294514,295160,295826,296448};
+static const signed char ear_panpan_reposo[] = {6,3,6,3,6,4,6,4,6,3,6,3,6,4,6,4,6,3,6,3,6,3};
 static const unsigned short ms_panpan_sorpresa[] = {600,90,90,90,900,400};
 static const unsigned off_panpan_sorpresa[] = {297114,297780,298446,299112,299778,300444};
+static const signed char ear_panpan_sorpresa[] = {6,6,6,4,6,3,6,4,6,6,6,6};
 static const unsigned short ms_panpan_llegar[] = {70,70,70,70,120,110,110,400};
 static const unsigned off_panpan_llegar[] = {301110,301764,302416,303068,303720,304322,304958,305626};
+static const signed char ear_panpan_llegar[] = {9,10,9,20,9,29,9,36,9,42,9,41,9,40,6,43};
 static const unsigned short ms_panpan_echado[] = {500,420,420,500};
 static const unsigned off_panpan_echado[] = {306224,306872,307536,308188};
+static const signed char ear_panpan_echado[] = {9,8,9,8,9,8,9,8};
 static const unsigned short ms_panpan_molesto[] = {300,140,140,140,140,300,160,300};
 static const unsigned off_panpan_molesto[] = {308848,309430,310006,310592,311164,311746,312332,312890};
+static const signed char ear_panpan_molesto[] = {6,11,6,11,6,11,6,11,6,11,6,11,6,12,6,11};
 static const unsigned short ms_panpan_dormido[] = {260,260,260,260,260,260,260,260};
 static const unsigned off_panpan_dormido[] = {313472,314166,314860,315558,316254,316946,317638,318334};
+static const signed char ear_panpan_dormido[] = {9,16,9,16,9,16,9,16,9,16,9,16,9,16,9,16};
 static const unsigned short ms_panpan_irse[] = {500,120,80,80,80,80,500};
 static const unsigned off_panpan_irse[] = {319028,319680,320270,320926,321584,322242,322900};
+static const signed char ear_panpan_irse[] = {9,40,9,42,9,37,9,30,9,22,9,14,-1,-1};
 static const unsigned short ms_sit_misifus_neutral[] = {0};
 static const unsigned off_sit_misifus_neutral[] = {322936};
+static const signed char ear_sit_misifus_neutral[] = {5,0};
 static const unsigned short ms_sit_misifus_molesto[] = {0};
 static const unsigned off_sit_misifus_molesto[] = {323656};
+static const signed char ear_sit_misifus_molesto[] = {2,0};
 static const unsigned short ms_sit_misifus_contento[] = {0};
 static const unsigned off_sit_misifus_contento[] = {324342};
+static const signed char ear_sit_misifus_contento[] = {5,0};
 static const unsigned short ms_sit_misifus_sueno[] = {0};
 static const unsigned off_sit_misifus_sueno[] = {325092};
+static const signed char ear_sit_misifus_sueno[] = {5,3};
 static const unsigned short ms_sit_misifus_sorpresa[] = {0};
 static const unsigned off_sit_misifus_sorpresa[] = {325742};
+static const signed char ear_sit_misifus_sorpresa[] = {5,0};
 static const unsigned short ms_sit_triki_neutral[] = {0};
 static const unsigned off_sit_triki_neutral[] = {326462};
+static const signed char ear_sit_triki_neutral[] = {5,0};
 static const unsigned short ms_sit_triki_molesto[] = {0};
 static const unsigned off_sit_triki_molesto[] = {327172};
+static const signed char ear_sit_triki_molesto[] = {2,0};
 static const unsigned short ms_sit_triki_contento[] = {0};
 static const unsigned off_sit_triki_contento[] = {327854};
+static const signed char ear_sit_triki_contento[] = {5,0};
 static const unsigned short ms_sit_triki_sueno[] = {0};
 static const unsigned off_sit_triki_sueno[] = {328600};
+static const signed char ear_sit_triki_sueno[] = {5,3};
 static const unsigned short ms_sit_triki_sorpresa[] = {0};
 static const unsigned off_sit_triki_sorpresa[] = {329262};
+static const signed char ear_sit_triki_sorpresa[] = {5,0};
 static const unsigned short ms_sit_dami_neutral[] = {0};
 static const unsigned off_sit_dami_neutral[] = {329958};
+static const signed char ear_sit_dami_neutral[] = {5,0};
 static const unsigned short ms_sit_dami_molesto[] = {0};
 static const unsigned off_sit_dami_molesto[] = {330678};
+static const signed char ear_sit_dami_molesto[] = {2,0};
 static const unsigned short ms_sit_dami_contento[] = {0};
 static const unsigned off_sit_dami_contento[] = {331364};
+static const signed char ear_sit_dami_contento[] = {5,0};
 static const unsigned short ms_sit_dami_sueno[] = {0};
 static const unsigned off_sit_dami_sueno[] = {332118};
+static const signed char ear_sit_dami_sueno[] = {5,3};
 static const unsigned short ms_sit_dami_sorpresa[] = {0};
 static const unsigned off_sit_dami_sorpresa[] = {332774};
+static const signed char ear_sit_dami_sorpresa[] = {5,0};
 static const unsigned short ms_sit_luna_neutral[] = {0};
 static const unsigned off_sit_luna_neutral[] = {333494};
+static const signed char ear_sit_luna_neutral[] = {9,0};
 static const unsigned short ms_sit_luna_molesto[] = {0};
 static const unsigned off_sit_luna_molesto[] = {334160};
+static const signed char ear_sit_luna_molesto[] = {9,0};
 static const unsigned short ms_sit_luna_contento[] = {0};
 static const unsigned off_sit_luna_contento[] = {334790};
+static const signed char ear_sit_luna_contento[] = {4,0};
 static const unsigned short ms_sit_luna_sueno[] = {0};
 static const unsigned off_sit_luna_sueno[] = {335496};
+static const signed char ear_sit_luna_sueno[] = {9,0};
 static const unsigned short ms_sit_luna_sorpresa[] = {0};
 static const unsigned off_sit_luna_sorpresa[] = {336126};
+static const signed char ear_sit_luna_sorpresa[] = {4,0};
 static const unsigned short ms_sit_higgs_neutral[] = {0};
 static const unsigned off_sit_higgs_neutral[] = {336808};
+static const signed char ear_sit_higgs_neutral[] = {5,0};
 static const unsigned short ms_sit_higgs_molesto[] = {0};
 static const unsigned off_sit_higgs_molesto[] = {337646};
+static const signed char ear_sit_higgs_molesto[] = {2,0};
 static const unsigned short ms_sit_higgs_contento[] = {0};
 static const unsigned off_sit_higgs_contento[] = {338448};
+static const signed char ear_sit_higgs_contento[] = {5,0};
 static const unsigned short ms_sit_higgs_sueno[] = {0};
 static const unsigned off_sit_higgs_sueno[] = {339316};
+static const signed char ear_sit_higgs_sueno[] = {5,3};
 static const unsigned short ms_sit_higgs_sorpresa[] = {0};
 static const unsigned off_sit_higgs_sorpresa[] = {340090};
+static const signed char ear_sit_higgs_sorpresa[] = {5,0};
 static const unsigned short ms_sit_molly_neutral[] = {0};
 static const unsigned off_sit_molly_neutral[] = {340928};
+static const signed char ear_sit_molly_neutral[] = {5,0};
 static const unsigned short ms_sit_molly_molesto[] = {0};
 static const unsigned off_sit_molly_molesto[] = {341750};
+static const signed char ear_sit_molly_molesto[] = {2,0};
 static const unsigned short ms_sit_molly_contento[] = {0};
 static const unsigned off_sit_molly_contento[] = {342540};
+static const signed char ear_sit_molly_contento[] = {5,0};
 static const unsigned short ms_sit_molly_sueno[] = {0};
 static const unsigned off_sit_molly_sueno[] = {343396};
+static const signed char ear_sit_molly_sueno[] = {5,3};
 static const unsigned short ms_sit_molly_sorpresa[] = {0};
 static const unsigned off_sit_molly_sorpresa[] = {344158};
+static const signed char ear_sit_molly_sorpresa[] = {5,0};
 static const unsigned short ms_sit_felix_neutral[] = {0};
 static const unsigned off_sit_felix_neutral[] = {344980};
+static const signed char ear_sit_felix_neutral[] = {5,0};
 static const unsigned short ms_sit_felix_molesto[] = {0};
 static const unsigned off_sit_felix_molesto[] = {345574};
+static const signed char ear_sit_felix_molesto[] = {2,0};
 static const unsigned short ms_sit_felix_contento[] = {0};
 static const unsigned off_sit_felix_contento[] = {346132};
+static const signed char ear_sit_felix_contento[] = {5,0};
 static const unsigned short ms_sit_felix_sueno[] = {0};
 static const unsigned off_sit_felix_sueno[] = {346754};
+static const signed char ear_sit_felix_sueno[] = {5,3};
 static const unsigned short ms_sit_felix_sorpresa[] = {0};
 static const unsigned off_sit_felix_sorpresa[] = {347292};
+static const signed char ear_sit_felix_sorpresa[] = {5,0};
 static const unsigned short ms_sit_pulga_neutral[] = {0};
 static const unsigned off_sit_pulga_neutral[] = {347886};
+static const signed char ear_sit_pulga_neutral[] = {5,0};
 static const unsigned short ms_sit_pulga_molesto[] = {0};
 static const unsigned off_sit_pulga_molesto[] = {348552};
+static const signed char ear_sit_pulga_molesto[] = {2,0};
 static const unsigned short ms_sit_pulga_contento[] = {0};
 static const unsigned off_sit_pulga_contento[] = {349186};
+static const signed char ear_sit_pulga_contento[] = {5,0};
 static const unsigned short ms_sit_pulga_sueno[] = {0};
 static const unsigned off_sit_pulga_sueno[] = {349884};
+static const signed char ear_sit_pulga_sueno[] = {5,3};
 static const unsigned short ms_sit_pulga_sorpresa[] = {0};
 static const unsigned off_sit_pulga_sorpresa[] = {350498};
+static const signed char ear_sit_pulga_sorpresa[] = {5,0};
 static const unsigned short ms_sit_panpan_neutral[] = {0};
 static const unsigned off_sit_panpan_neutral[] = {351164};
+static const signed char ear_sit_panpan_neutral[] = {5,0};
 static const unsigned short ms_sit_panpan_molesto[] = {0};
 static const unsigned off_sit_panpan_molesto[] = {351830};
+static const signed char ear_sit_panpan_molesto[] = {2,0};
 static const unsigned short ms_sit_panpan_contento[] = {0};
 static const unsigned off_sit_panpan_contento[] = {352464};
+static const signed char ear_sit_panpan_contento[] = {5,0};
 static const unsigned short ms_sit_panpan_sueno[] = {0};
 static const unsigned off_sit_panpan_sueno[] = {353162};
+static const signed char ear_sit_panpan_sueno[] = {5,3};
 static const unsigned short ms_sit_panpan_sorpresa[] = {0};
 static const unsigned off_sit_panpan_sorpresa[] = {353776};
+static const signed char ear_sit_panpan_sorpresa[] = {5,0};
 static const unsigned short ms_icon_timer[] = {0};
 static const unsigned off_icon_timer[] = {354442};
+static const signed char ear_icon_timer[] = {-1,-1};
 static const unsigned short ms_icon_listo[] = {0};
 static const unsigned off_icon_listo[] = {354580};
+static const signed char ear_icon_listo[] = {-1,-1};
 static const unsigned short ms_icon_huella[] = {0};
 static const unsigned off_icon_huella[] = {354690};
+static const signed char ear_icon_huella[] = {-1,-1};
 static const unsigned short ms_icon_archivo[] = {0};
 static const unsigned off_icon_archivo[] = {354792};
+static const signed char ear_icon_archivo[] = {-1,-1};
 static const unsigned short ms_icon_escuela[] = {0};
 static const unsigned off_icon_escuela[] = {354970};
+static const signed char ear_icon_escuela[] = {-1,-1};
 static const unsigned short ms_icon_commit[] = {0};
 static const unsigned off_icon_commit[] = {355158};
+static const signed char ear_icon_commit[] = {-1,-1};
 static const unsigned short ms_icon_testigo[] = {0};
 static const unsigned off_icon_testigo[] = {355320};
+static const signed char ear_icon_testigo[] = {-1,-1};
 static const unsigned short ms_icon_candado[] = {0};
 static const unsigned off_icon_candado[] = {355470};
+static const signed char ear_icon_candado[] = {-1,-1};
 static const unsigned short ms_icon_corazon[] = {0};
 static const unsigned off_icon_corazon[] = {355612};
+static const signed char ear_icon_corazon[] = {-1,-1};
 static const unsigned short ms_icon_app_misifus[] = {0};
 static const unsigned off_icon_app_misifus[] = {355718};
+static const signed char ear_icon_app_misifus[] = {-1,-1};
 static const unsigned short ms_icon_app_triki[] = {0};
 static const unsigned off_icon_app_triki[] = {356308};
+static const signed char ear_icon_app_triki[] = {-1,-1};
 static const unsigned short ms_icon_app_dami[] = {0};
 static const unsigned off_icon_app_dami[] = {356908};
-static const SprSet all[120] = {
-    { 36, 40, 40, 11, ms_misifus_reposo, off_misifus_reposo }, // misifus_reposo
-    { 36, 40, 40, 6, ms_misifus_sorpresa, off_misifus_sorpresa }, // misifus_sorpresa
-    { 60, 76, 58, 8, ms_misifus_llegar, off_misifus_llegar }, // misifus_llegar
-    { 60, 44, 26, 4, ms_misifus_echado, off_misifus_echado }, // misifus_echado
-    { 60, 44, 26, 8, ms_misifus_molesto, off_misifus_molesto }, // misifus_molesto
-    { 60, 52, 34, 8, ms_misifus_dormido, off_misifus_dormido }, // misifus_dormido
-    { 60, 76, 58, 7, ms_misifus_irse, off_misifus_irse }, // misifus_irse
-    { 36, 40, 40, 11, ms_triki_reposo, off_triki_reposo }, // triki_reposo
-    { 36, 40, 40, 6, ms_triki_sorpresa, off_triki_sorpresa }, // triki_sorpresa
-    { 60, 76, 58, 8, ms_triki_llegar, off_triki_llegar }, // triki_llegar
-    { 60, 44, 26, 4, ms_triki_echado, off_triki_echado }, // triki_echado
-    { 60, 44, 26, 8, ms_triki_molesto, off_triki_molesto }, // triki_molesto
-    { 60, 52, 34, 8, ms_triki_dormido, off_triki_dormido }, // triki_dormido
-    { 60, 76, 58, 7, ms_triki_irse, off_triki_irse }, // triki_irse
-    { 36, 40, 40, 11, ms_dami_reposo, off_dami_reposo }, // dami_reposo
-    { 36, 40, 40, 6, ms_dami_sorpresa, off_dami_sorpresa }, // dami_sorpresa
-    { 60, 76, 58, 8, ms_dami_llegar, off_dami_llegar }, // dami_llegar
-    { 60, 44, 26, 4, ms_dami_echado, off_dami_echado }, // dami_echado
-    { 60, 44, 26, 8, ms_dami_molesto, off_dami_molesto }, // dami_molesto
-    { 60, 52, 34, 8, ms_dami_dormido, off_dami_dormido }, // dami_dormido
-    { 60, 76, 58, 7, ms_dami_irse, off_dami_irse }, // dami_irse
-    { 34, 42, 42, 8, ms_luna_reposo, off_luna_reposo }, // luna_reposo
-    { 34, 42, 42, 8, ms_luna_menear, off_luna_menear }, // luna_menear
-    { 60, 76, 58, 8, ms_luna_llegar, off_luna_llegar }, // luna_llegar
-    { 60, 44, 26, 4, ms_luna_echado, off_luna_echado }, // luna_echado
-    { 60, 44, 26, 5, ms_luna_molesto, off_luna_molesto }, // luna_molesto
-    { 60, 52, 34, 8, ms_luna_dormido, off_luna_dormido }, // luna_dormido
-    { 60, 76, 58, 7, ms_luna_irse, off_luna_irse }, // luna_irse
-    { 36, 40, 40, 11, ms_higgs_reposo, off_higgs_reposo }, // higgs_reposo
-    { 36, 40, 40, 6, ms_higgs_sorpresa, off_higgs_sorpresa }, // higgs_sorpresa
-    { 60, 76, 58, 8, ms_higgs_llegar, off_higgs_llegar }, // higgs_llegar
-    { 60, 44, 26, 4, ms_higgs_echado, off_higgs_echado }, // higgs_echado
-    { 60, 44, 26, 8, ms_higgs_molesto, off_higgs_molesto }, // higgs_molesto
-    { 60, 52, 34, 8, ms_higgs_dormido, off_higgs_dormido }, // higgs_dormido
-    { 60, 76, 58, 7, ms_higgs_irse, off_higgs_irse }, // higgs_irse
-    { 36, 40, 40, 11, ms_molly_reposo, off_molly_reposo }, // molly_reposo
-    { 36, 40, 40, 6, ms_molly_sorpresa, off_molly_sorpresa }, // molly_sorpresa
-    { 60, 76, 58, 8, ms_molly_llegar, off_molly_llegar }, // molly_llegar
-    { 60, 44, 26, 4, ms_molly_echado, off_molly_echado }, // molly_echado
-    { 60, 44, 26, 8, ms_molly_molesto, off_molly_molesto }, // molly_molesto
-    { 60, 52, 34, 8, ms_molly_dormido, off_molly_dormido }, // molly_dormido
-    { 60, 76, 58, 7, ms_molly_irse, off_molly_irse }, // molly_irse
-    { 36, 40, 40, 11, ms_felix_reposo, off_felix_reposo }, // felix_reposo
-    { 36, 40, 40, 6, ms_felix_sorpresa, off_felix_sorpresa }, // felix_sorpresa
-    { 60, 76, 58, 8, ms_felix_llegar, off_felix_llegar }, // felix_llegar
-    { 60, 44, 26, 4, ms_felix_echado, off_felix_echado }, // felix_echado
-    { 60, 44, 26, 8, ms_felix_molesto, off_felix_molesto }, // felix_molesto
-    { 60, 52, 34, 8, ms_felix_dormido, off_felix_dormido }, // felix_dormido
-    { 60, 76, 58, 7, ms_felix_irse, off_felix_irse }, // felix_irse
-    { 36, 40, 40, 11, ms_pulga_reposo, off_pulga_reposo }, // pulga_reposo
-    { 36, 40, 40, 6, ms_pulga_sorpresa, off_pulga_sorpresa }, // pulga_sorpresa
-    { 60, 76, 58, 8, ms_pulga_llegar, off_pulga_llegar }, // pulga_llegar
-    { 60, 44, 26, 4, ms_pulga_echado, off_pulga_echado }, // pulga_echado
-    { 60, 44, 26, 8, ms_pulga_molesto, off_pulga_molesto }, // pulga_molesto
-    { 60, 52, 34, 8, ms_pulga_dormido, off_pulga_dormido }, // pulga_dormido
-    { 60, 76, 58, 7, ms_pulga_irse, off_pulga_irse }, // pulga_irse
-    { 36, 40, 40, 11, ms_panpan_reposo, off_panpan_reposo }, // panpan_reposo
-    { 36, 40, 40, 6, ms_panpan_sorpresa, off_panpan_sorpresa }, // panpan_sorpresa
-    { 60, 76, 58, 8, ms_panpan_llegar, off_panpan_llegar }, // panpan_llegar
-    { 60, 44, 26, 4, ms_panpan_echado, off_panpan_echado }, // panpan_echado
-    { 60, 44, 26, 8, ms_panpan_molesto, off_panpan_molesto }, // panpan_molesto
-    { 60, 52, 34, 8, ms_panpan_dormido, off_panpan_dormido }, // panpan_dormido
-    { 60, 76, 58, 7, ms_panpan_irse, off_panpan_irse }, // panpan_irse
-    { 31, 34, 34, 1, ms_sit_misifus_neutral, off_sit_misifus_neutral }, // sit_misifus_neutral
-    { 34, 31, 31, 1, ms_sit_misifus_molesto, off_sit_misifus_molesto }, // sit_misifus_molesto
-    { 33, 34, 34, 1, ms_sit_misifus_contento, off_sit_misifus_contento }, // sit_misifus_contento
-    { 32, 37, 37, 1, ms_sit_misifus_sueno, off_sit_misifus_sueno }, // sit_misifus_sueno
-    { 31, 34, 34, 1, ms_sit_misifus_sorpresa, off_sit_misifus_sorpresa }, // sit_misifus_sorpresa
-    { 31, 34, 34, 1, ms_sit_triki_neutral, off_sit_triki_neutral }, // sit_triki_neutral
-    { 34, 31, 31, 1, ms_sit_triki_molesto, off_sit_triki_molesto }, // sit_triki_molesto
-    { 33, 34, 34, 1, ms_sit_triki_contento, off_sit_triki_contento }, // sit_triki_contento
-    { 32, 37, 37, 1, ms_sit_triki_sueno, off_sit_triki_sueno }, // sit_triki_sueno
-    { 31, 34, 34, 1, ms_sit_triki_sorpresa, off_sit_triki_sorpresa }, // sit_triki_sorpresa
-    { 31, 34, 34, 1, ms_sit_dami_neutral, off_sit_dami_neutral }, // sit_dami_neutral
-    { 34, 31, 31, 1, ms_sit_dami_molesto, off_sit_dami_molesto }, // sit_dami_molesto
-    { 33, 34, 34, 1, ms_sit_dami_contento, off_sit_dami_contento }, // sit_dami_contento
-    { 32, 37, 37, 1, ms_sit_dami_sueno, off_sit_dami_sueno }, // sit_dami_sueno
-    { 31, 34, 34, 1, ms_sit_dami_sorpresa, off_sit_dami_sorpresa }, // sit_dami_sorpresa
-    { 26, 36, 36, 1, ms_sit_luna_neutral, off_sit_luna_neutral }, // sit_luna_neutral
-    { 26, 36, 36, 1, ms_sit_luna_molesto, off_sit_luna_molesto }, // sit_luna_molesto
-    { 28, 36, 36, 1, ms_sit_luna_contento, off_sit_luna_contento }, // sit_luna_contento
-    { 27, 36, 36, 1, ms_sit_luna_sueno, off_sit_luna_sueno }, // sit_luna_sueno
-    { 26, 36, 36, 1, ms_sit_luna_sorpresa, off_sit_luna_sorpresa }, // sit_luna_sorpresa
-    { 31, 34, 34, 1, ms_sit_higgs_neutral, off_sit_higgs_neutral }, // sit_higgs_neutral
-    { 34, 31, 31, 1, ms_sit_higgs_molesto, off_sit_higgs_molesto }, // sit_higgs_molesto
-    { 33, 34, 34, 1, ms_sit_higgs_contento, off_sit_higgs_contento }, // sit_higgs_contento
-    { 32, 37, 37, 1, ms_sit_higgs_sueno, off_sit_higgs_sueno }, // sit_higgs_sueno
-    { 31, 34, 34, 1, ms_sit_higgs_sorpresa, off_sit_higgs_sorpresa }, // sit_higgs_sorpresa
-    { 31, 34, 34, 1, ms_sit_molly_neutral, off_sit_molly_neutral }, // sit_molly_neutral
-    { 34, 31, 31, 1, ms_sit_molly_molesto, off_sit_molly_molesto }, // sit_molly_molesto
-    { 33, 34, 34, 1, ms_sit_molly_contento, off_sit_molly_contento }, // sit_molly_contento
-    { 32, 37, 37, 1, ms_sit_molly_sueno, off_sit_molly_sueno }, // sit_molly_sueno
-    { 31, 34, 34, 1, ms_sit_molly_sorpresa, off_sit_molly_sorpresa }, // sit_molly_sorpresa
-    { 31, 34, 34, 1, ms_sit_felix_neutral, off_sit_felix_neutral }, // sit_felix_neutral
-    { 34, 31, 31, 1, ms_sit_felix_molesto, off_sit_felix_molesto }, // sit_felix_molesto
-    { 33, 34, 34, 1, ms_sit_felix_contento, off_sit_felix_contento }, // sit_felix_contento
-    { 32, 37, 37, 1, ms_sit_felix_sueno, off_sit_felix_sueno }, // sit_felix_sueno
-    { 31, 34, 34, 1, ms_sit_felix_sorpresa, off_sit_felix_sorpresa }, // sit_felix_sorpresa
-    { 31, 34, 34, 1, ms_sit_pulga_neutral, off_sit_pulga_neutral }, // sit_pulga_neutral
-    { 34, 31, 31, 1, ms_sit_pulga_molesto, off_sit_pulga_molesto }, // sit_pulga_molesto
-    { 33, 34, 34, 1, ms_sit_pulga_contento, off_sit_pulga_contento }, // sit_pulga_contento
-    { 32, 37, 37, 1, ms_sit_pulga_sueno, off_sit_pulga_sueno }, // sit_pulga_sueno
-    { 31, 34, 34, 1, ms_sit_pulga_sorpresa, off_sit_pulga_sorpresa }, // sit_pulga_sorpresa
-    { 31, 34, 34, 1, ms_sit_panpan_neutral, off_sit_panpan_neutral }, // sit_panpan_neutral
-    { 34, 31, 31, 1, ms_sit_panpan_molesto, off_sit_panpan_molesto }, // sit_panpan_molesto
-    { 33, 34, 34, 1, ms_sit_panpan_contento, off_sit_panpan_contento }, // sit_panpan_contento
-    { 32, 37, 37, 1, ms_sit_panpan_sueno, off_sit_panpan_sueno }, // sit_panpan_sueno
-    { 31, 34, 34, 1, ms_sit_panpan_sorpresa, off_sit_panpan_sorpresa }, // sit_panpan_sorpresa
-    { 14, 13, 13, 1, ms_icon_timer, off_icon_timer }, // icon_timer
-    { 14, 10, 10, 1, ms_icon_listo, off_icon_listo }, // icon_listo
-    { 12, 10, 10, 1, ms_icon_huella, off_icon_huella }, // icon_huella
-    { 16, 15, 15, 1, ms_icon_archivo, off_icon_archivo }, // icon_archivo
-    { 18, 14, 14, 1, ms_icon_escuela, off_icon_escuela }, // icon_escuela
-    { 16, 16, 16, 1, ms_icon_commit, off_icon_commit }, // icon_commit
-    { 16, 14, 14, 1, ms_icon_testigo, off_icon_testigo }, // icon_testigo
-    { 14, 12, 12, 1, ms_icon_candado, off_icon_candado }, // icon_candado
-    { 12, 10, 10, 1, ms_icon_corazon, off_icon_corazon }, // icon_corazon
-    { 32, 32, 32, 1, ms_icon_app_misifus, off_icon_app_misifus }, // icon_app_misifus
-    { 32, 32, 32, 1, ms_icon_app_triki, off_icon_app_triki }, // icon_app_triki
-    { 32, 32, 32, 1, ms_icon_app_dami, off_icon_app_dami }, // icon_app_dami
+static const signed char ear_icon_app_dami[] = {-1,-1};
+static const unsigned short ms_acc_mono[] = {0};
+static const unsigned off_acc_mono[] = {357498};
+static const signed char ear_acc_mono[] = {-1,-1};
+static const unsigned short ms_acc_flor[] = {0};
+static const unsigned off_acc_flor[] = {357546};
+static const signed char ear_acc_flor[] = {-1,-1};
+static const unsigned short ms_acc_gorrito[] = {0};
+static const unsigned off_acc_gorrito[] = {357584};
+static const signed char ear_acc_gorrito[] = {-1,-1};
+static const unsigned short ms_acc_lentes[] = {0};
+static const unsigned off_acc_lentes[] = {357632};
+static const signed char ear_acc_lentes[] = {-1,-1};
+static const unsigned short ms_acc_collar[] = {0};
+static const unsigned off_acc_collar[] = {357686};
+static const signed char ear_acc_collar[] = {-1,-1};
+static const unsigned short ms_acc_bufanda[] = {0};
+static const unsigned off_acc_bufanda[] = {357734};
+static const signed char ear_acc_bufanda[] = {-1,-1};
+static const unsigned short ms_acc_medalla[] = {0};
+static const unsigned off_acc_medalla[] = {357812};
+static const signed char ear_acc_medalla[] = {-1,-1};
+static const unsigned short ms_acc_birrete[] = {0};
+static const unsigned off_acc_birrete[] = {357896};
+static const signed char ear_acc_birrete[] = {-1,-1};
+static const unsigned short ms_acc_corona[] = {0};
+static const unsigned off_acc_corona[] = {357972};
+static const signed char ear_acc_corona[] = {-1,-1};
+static const unsigned short ms_cama_caja_atras[] = {0};
+static const unsigned off_cama_caja_atras[] = {358042};
+static const signed char ear_cama_caja_atras[] = {-1,-1};
+static const unsigned short ms_cama_caja_frente[] = {0};
+static const unsigned off_cama_caja_frente[] = {358098};
+static const signed char ear_cama_caja_frente[] = {-1,-1};
+static const unsigned short ms_cama_cojin_atras[] = {0};
+static const unsigned off_cama_cojin_atras[] = {358124};
+static const signed char ear_cama_cojin_atras[] = {-1,-1};
+static const unsigned short ms_cama_cojin_frente[] = {0};
+static const unsigned off_cama_cojin_frente[] = {358194};
+static const signed char ear_cama_cojin_frente[] = {-1,-1};
+static const unsigned short ms_cama_canasta_atras[] = {0};
+static const unsigned off_cama_canasta_atras[] = {358196};
+static const signed char ear_cama_canasta_atras[] = {-1,-1};
+static const unsigned short ms_cama_canasta_frente[] = {0};
+static const unsigned off_cama_canasta_frente[] = {358222};
+static const signed char ear_cama_canasta_frente[] = {-1,-1};
+static const SprSet all[135] = {
+    { 36, 40, 40, 11, ms_misifus_reposo, off_misifus_reposo, ear_misifus_reposo }, // misifus_reposo
+    { 36, 40, 40, 6, ms_misifus_sorpresa, off_misifus_sorpresa, ear_misifus_sorpresa }, // misifus_sorpresa
+    { 60, 76, 58, 8, ms_misifus_llegar, off_misifus_llegar, ear_misifus_llegar }, // misifus_llegar
+    { 60, 44, 26, 4, ms_misifus_echado, off_misifus_echado, ear_misifus_echado }, // misifus_echado
+    { 60, 44, 26, 8, ms_misifus_molesto, off_misifus_molesto, ear_misifus_molesto }, // misifus_molesto
+    { 60, 52, 34, 8, ms_misifus_dormido, off_misifus_dormido, ear_misifus_dormido }, // misifus_dormido
+    { 60, 76, 58, 7, ms_misifus_irse, off_misifus_irse, ear_misifus_irse }, // misifus_irse
+    { 36, 40, 40, 11, ms_triki_reposo, off_triki_reposo, ear_triki_reposo }, // triki_reposo
+    { 36, 40, 40, 6, ms_triki_sorpresa, off_triki_sorpresa, ear_triki_sorpresa }, // triki_sorpresa
+    { 60, 76, 58, 8, ms_triki_llegar, off_triki_llegar, ear_triki_llegar }, // triki_llegar
+    { 60, 44, 26, 4, ms_triki_echado, off_triki_echado, ear_triki_echado }, // triki_echado
+    { 60, 44, 26, 8, ms_triki_molesto, off_triki_molesto, ear_triki_molesto }, // triki_molesto
+    { 60, 52, 34, 8, ms_triki_dormido, off_triki_dormido, ear_triki_dormido }, // triki_dormido
+    { 60, 76, 58, 7, ms_triki_irse, off_triki_irse, ear_triki_irse }, // triki_irse
+    { 36, 40, 40, 11, ms_dami_reposo, off_dami_reposo, ear_dami_reposo }, // dami_reposo
+    { 36, 40, 40, 6, ms_dami_sorpresa, off_dami_sorpresa, ear_dami_sorpresa }, // dami_sorpresa
+    { 60, 76, 58, 8, ms_dami_llegar, off_dami_llegar, ear_dami_llegar }, // dami_llegar
+    { 60, 44, 26, 4, ms_dami_echado, off_dami_echado, ear_dami_echado }, // dami_echado
+    { 60, 44, 26, 8, ms_dami_molesto, off_dami_molesto, ear_dami_molesto }, // dami_molesto
+    { 60, 52, 34, 8, ms_dami_dormido, off_dami_dormido, ear_dami_dormido }, // dami_dormido
+    { 60, 76, 58, 7, ms_dami_irse, off_dami_irse, ear_dami_irse }, // dami_irse
+    { 34, 42, 42, 8, ms_luna_reposo, off_luna_reposo, ear_luna_reposo }, // luna_reposo
+    { 34, 42, 42, 8, ms_luna_menear, off_luna_menear, ear_luna_menear }, // luna_menear
+    { 60, 76, 58, 8, ms_luna_llegar, off_luna_llegar, ear_luna_llegar }, // luna_llegar
+    { 60, 44, 26, 4, ms_luna_echado, off_luna_echado, ear_luna_echado }, // luna_echado
+    { 60, 44, 26, 5, ms_luna_molesto, off_luna_molesto, ear_luna_molesto }, // luna_molesto
+    { 60, 52, 34, 8, ms_luna_dormido, off_luna_dormido, ear_luna_dormido }, // luna_dormido
+    { 60, 76, 58, 7, ms_luna_irse, off_luna_irse, ear_luna_irse }, // luna_irse
+    { 36, 40, 40, 11, ms_higgs_reposo, off_higgs_reposo, ear_higgs_reposo }, // higgs_reposo
+    { 36, 40, 40, 6, ms_higgs_sorpresa, off_higgs_sorpresa, ear_higgs_sorpresa }, // higgs_sorpresa
+    { 60, 76, 58, 8, ms_higgs_llegar, off_higgs_llegar, ear_higgs_llegar }, // higgs_llegar
+    { 60, 44, 26, 4, ms_higgs_echado, off_higgs_echado, ear_higgs_echado }, // higgs_echado
+    { 60, 44, 26, 8, ms_higgs_molesto, off_higgs_molesto, ear_higgs_molesto }, // higgs_molesto
+    { 60, 52, 34, 8, ms_higgs_dormido, off_higgs_dormido, ear_higgs_dormido }, // higgs_dormido
+    { 60, 76, 58, 7, ms_higgs_irse, off_higgs_irse, ear_higgs_irse }, // higgs_irse
+    { 36, 40, 40, 11, ms_molly_reposo, off_molly_reposo, ear_molly_reposo }, // molly_reposo
+    { 36, 40, 40, 6, ms_molly_sorpresa, off_molly_sorpresa, ear_molly_sorpresa }, // molly_sorpresa
+    { 60, 76, 58, 8, ms_molly_llegar, off_molly_llegar, ear_molly_llegar }, // molly_llegar
+    { 60, 44, 26, 4, ms_molly_echado, off_molly_echado, ear_molly_echado }, // molly_echado
+    { 60, 44, 26, 8, ms_molly_molesto, off_molly_molesto, ear_molly_molesto }, // molly_molesto
+    { 60, 52, 34, 8, ms_molly_dormido, off_molly_dormido, ear_molly_dormido }, // molly_dormido
+    { 60, 76, 58, 7, ms_molly_irse, off_molly_irse, ear_molly_irse }, // molly_irse
+    { 36, 40, 40, 11, ms_felix_reposo, off_felix_reposo, ear_felix_reposo }, // felix_reposo
+    { 36, 40, 40, 6, ms_felix_sorpresa, off_felix_sorpresa, ear_felix_sorpresa }, // felix_sorpresa
+    { 60, 76, 58, 8, ms_felix_llegar, off_felix_llegar, ear_felix_llegar }, // felix_llegar
+    { 60, 44, 26, 4, ms_felix_echado, off_felix_echado, ear_felix_echado }, // felix_echado
+    { 60, 44, 26, 8, ms_felix_molesto, off_felix_molesto, ear_felix_molesto }, // felix_molesto
+    { 60, 52, 34, 8, ms_felix_dormido, off_felix_dormido, ear_felix_dormido }, // felix_dormido
+    { 60, 76, 58, 7, ms_felix_irse, off_felix_irse, ear_felix_irse }, // felix_irse
+    { 36, 40, 40, 11, ms_pulga_reposo, off_pulga_reposo, ear_pulga_reposo }, // pulga_reposo
+    { 36, 40, 40, 6, ms_pulga_sorpresa, off_pulga_sorpresa, ear_pulga_sorpresa }, // pulga_sorpresa
+    { 60, 76, 58, 8, ms_pulga_llegar, off_pulga_llegar, ear_pulga_llegar }, // pulga_llegar
+    { 60, 44, 26, 4, ms_pulga_echado, off_pulga_echado, ear_pulga_echado }, // pulga_echado
+    { 60, 44, 26, 8, ms_pulga_molesto, off_pulga_molesto, ear_pulga_molesto }, // pulga_molesto
+    { 60, 52, 34, 8, ms_pulga_dormido, off_pulga_dormido, ear_pulga_dormido }, // pulga_dormido
+    { 60, 76, 58, 7, ms_pulga_irse, off_pulga_irse, ear_pulga_irse }, // pulga_irse
+    { 36, 40, 40, 11, ms_panpan_reposo, off_panpan_reposo, ear_panpan_reposo }, // panpan_reposo
+    { 36, 40, 40, 6, ms_panpan_sorpresa, off_panpan_sorpresa, ear_panpan_sorpresa }, // panpan_sorpresa
+    { 60, 76, 58, 8, ms_panpan_llegar, off_panpan_llegar, ear_panpan_llegar }, // panpan_llegar
+    { 60, 44, 26, 4, ms_panpan_echado, off_panpan_echado, ear_panpan_echado }, // panpan_echado
+    { 60, 44, 26, 8, ms_panpan_molesto, off_panpan_molesto, ear_panpan_molesto }, // panpan_molesto
+    { 60, 52, 34, 8, ms_panpan_dormido, off_panpan_dormido, ear_panpan_dormido }, // panpan_dormido
+    { 60, 76, 58, 7, ms_panpan_irse, off_panpan_irse, ear_panpan_irse }, // panpan_irse
+    { 31, 34, 34, 1, ms_sit_misifus_neutral, off_sit_misifus_neutral, ear_sit_misifus_neutral }, // sit_misifus_neutral
+    { 34, 31, 31, 1, ms_sit_misifus_molesto, off_sit_misifus_molesto, ear_sit_misifus_molesto }, // sit_misifus_molesto
+    { 33, 34, 34, 1, ms_sit_misifus_contento, off_sit_misifus_contento, ear_sit_misifus_contento }, // sit_misifus_contento
+    { 32, 37, 37, 1, ms_sit_misifus_sueno, off_sit_misifus_sueno, ear_sit_misifus_sueno }, // sit_misifus_sueno
+    { 31, 34, 34, 1, ms_sit_misifus_sorpresa, off_sit_misifus_sorpresa, ear_sit_misifus_sorpresa }, // sit_misifus_sorpresa
+    { 31, 34, 34, 1, ms_sit_triki_neutral, off_sit_triki_neutral, ear_sit_triki_neutral }, // sit_triki_neutral
+    { 34, 31, 31, 1, ms_sit_triki_molesto, off_sit_triki_molesto, ear_sit_triki_molesto }, // sit_triki_molesto
+    { 33, 34, 34, 1, ms_sit_triki_contento, off_sit_triki_contento, ear_sit_triki_contento }, // sit_triki_contento
+    { 32, 37, 37, 1, ms_sit_triki_sueno, off_sit_triki_sueno, ear_sit_triki_sueno }, // sit_triki_sueno
+    { 31, 34, 34, 1, ms_sit_triki_sorpresa, off_sit_triki_sorpresa, ear_sit_triki_sorpresa }, // sit_triki_sorpresa
+    { 31, 34, 34, 1, ms_sit_dami_neutral, off_sit_dami_neutral, ear_sit_dami_neutral }, // sit_dami_neutral
+    { 34, 31, 31, 1, ms_sit_dami_molesto, off_sit_dami_molesto, ear_sit_dami_molesto }, // sit_dami_molesto
+    { 33, 34, 34, 1, ms_sit_dami_contento, off_sit_dami_contento, ear_sit_dami_contento }, // sit_dami_contento
+    { 32, 37, 37, 1, ms_sit_dami_sueno, off_sit_dami_sueno, ear_sit_dami_sueno }, // sit_dami_sueno
+    { 31, 34, 34, 1, ms_sit_dami_sorpresa, off_sit_dami_sorpresa, ear_sit_dami_sorpresa }, // sit_dami_sorpresa
+    { 26, 36, 36, 1, ms_sit_luna_neutral, off_sit_luna_neutral, ear_sit_luna_neutral }, // sit_luna_neutral
+    { 26, 36, 36, 1, ms_sit_luna_molesto, off_sit_luna_molesto, ear_sit_luna_molesto }, // sit_luna_molesto
+    { 28, 36, 36, 1, ms_sit_luna_contento, off_sit_luna_contento, ear_sit_luna_contento }, // sit_luna_contento
+    { 27, 36, 36, 1, ms_sit_luna_sueno, off_sit_luna_sueno, ear_sit_luna_sueno }, // sit_luna_sueno
+    { 26, 36, 36, 1, ms_sit_luna_sorpresa, off_sit_luna_sorpresa, ear_sit_luna_sorpresa }, // sit_luna_sorpresa
+    { 31, 34, 34, 1, ms_sit_higgs_neutral, off_sit_higgs_neutral, ear_sit_higgs_neutral }, // sit_higgs_neutral
+    { 34, 31, 31, 1, ms_sit_higgs_molesto, off_sit_higgs_molesto, ear_sit_higgs_molesto }, // sit_higgs_molesto
+    { 33, 34, 34, 1, ms_sit_higgs_contento, off_sit_higgs_contento, ear_sit_higgs_contento }, // sit_higgs_contento
+    { 32, 37, 37, 1, ms_sit_higgs_sueno, off_sit_higgs_sueno, ear_sit_higgs_sueno }, // sit_higgs_sueno
+    { 31, 34, 34, 1, ms_sit_higgs_sorpresa, off_sit_higgs_sorpresa, ear_sit_higgs_sorpresa }, // sit_higgs_sorpresa
+    { 31, 34, 34, 1, ms_sit_molly_neutral, off_sit_molly_neutral, ear_sit_molly_neutral }, // sit_molly_neutral
+    { 34, 31, 31, 1, ms_sit_molly_molesto, off_sit_molly_molesto, ear_sit_molly_molesto }, // sit_molly_molesto
+    { 33, 34, 34, 1, ms_sit_molly_contento, off_sit_molly_contento, ear_sit_molly_contento }, // sit_molly_contento
+    { 32, 37, 37, 1, ms_sit_molly_sueno, off_sit_molly_sueno, ear_sit_molly_sueno }, // sit_molly_sueno
+    { 31, 34, 34, 1, ms_sit_molly_sorpresa, off_sit_molly_sorpresa, ear_sit_molly_sorpresa }, // sit_molly_sorpresa
+    { 31, 34, 34, 1, ms_sit_felix_neutral, off_sit_felix_neutral, ear_sit_felix_neutral }, // sit_felix_neutral
+    { 34, 31, 31, 1, ms_sit_felix_molesto, off_sit_felix_molesto, ear_sit_felix_molesto }, // sit_felix_molesto
+    { 33, 34, 34, 1, ms_sit_felix_contento, off_sit_felix_contento, ear_sit_felix_contento }, // sit_felix_contento
+    { 32, 37, 37, 1, ms_sit_felix_sueno, off_sit_felix_sueno, ear_sit_felix_sueno }, // sit_felix_sueno
+    { 31, 34, 34, 1, ms_sit_felix_sorpresa, off_sit_felix_sorpresa, ear_sit_felix_sorpresa }, // sit_felix_sorpresa
+    { 31, 34, 34, 1, ms_sit_pulga_neutral, off_sit_pulga_neutral, ear_sit_pulga_neutral }, // sit_pulga_neutral
+    { 34, 31, 31, 1, ms_sit_pulga_molesto, off_sit_pulga_molesto, ear_sit_pulga_molesto }, // sit_pulga_molesto
+    { 33, 34, 34, 1, ms_sit_pulga_contento, off_sit_pulga_contento, ear_sit_pulga_contento }, // sit_pulga_contento
+    { 32, 37, 37, 1, ms_sit_pulga_sueno, off_sit_pulga_sueno, ear_sit_pulga_sueno }, // sit_pulga_sueno
+    { 31, 34, 34, 1, ms_sit_pulga_sorpresa, off_sit_pulga_sorpresa, ear_sit_pulga_sorpresa }, // sit_pulga_sorpresa
+    { 31, 34, 34, 1, ms_sit_panpan_neutral, off_sit_panpan_neutral, ear_sit_panpan_neutral }, // sit_panpan_neutral
+    { 34, 31, 31, 1, ms_sit_panpan_molesto, off_sit_panpan_molesto, ear_sit_panpan_molesto }, // sit_panpan_molesto
+    { 33, 34, 34, 1, ms_sit_panpan_contento, off_sit_panpan_contento, ear_sit_panpan_contento }, // sit_panpan_contento
+    { 32, 37, 37, 1, ms_sit_panpan_sueno, off_sit_panpan_sueno, ear_sit_panpan_sueno }, // sit_panpan_sueno
+    { 31, 34, 34, 1, ms_sit_panpan_sorpresa, off_sit_panpan_sorpresa, ear_sit_panpan_sorpresa }, // sit_panpan_sorpresa
+    { 14, 13, 13, 1, ms_icon_timer, off_icon_timer, ear_icon_timer }, // icon_timer
+    { 14, 10, 10, 1, ms_icon_listo, off_icon_listo, ear_icon_listo }, // icon_listo
+    { 12, 10, 10, 1, ms_icon_huella, off_icon_huella, ear_icon_huella }, // icon_huella
+    { 16, 15, 15, 1, ms_icon_archivo, off_icon_archivo, ear_icon_archivo }, // icon_archivo
+    { 18, 14, 14, 1, ms_icon_escuela, off_icon_escuela, ear_icon_escuela }, // icon_escuela
+    { 16, 16, 16, 1, ms_icon_commit, off_icon_commit, ear_icon_commit }, // icon_commit
+    { 16, 14, 14, 1, ms_icon_testigo, off_icon_testigo, ear_icon_testigo }, // icon_testigo
+    { 14, 12, 12, 1, ms_icon_candado, off_icon_candado, ear_icon_candado }, // icon_candado
+    { 12, 10, 10, 1, ms_icon_corazon, off_icon_corazon, ear_icon_corazon }, // icon_corazon
+    { 32, 32, 32, 1, ms_icon_app_misifus, off_icon_app_misifus, ear_icon_app_misifus }, // icon_app_misifus
+    { 32, 32, 32, 1, ms_icon_app_triki, off_icon_app_triki, ear_icon_app_triki }, // icon_app_triki
+    { 32, 32, 32, 1, ms_icon_app_dami, off_icon_app_dami, ear_icon_app_dami }, // icon_app_dami
+    { 9, 5, 5, 1, ms_acc_mono, off_acc_mono, ear_acc_mono }, // acc_mono
+    { 5, 5, 5, 1, ms_acc_flor, off_acc_flor, ear_acc_flor }, // acc_flor
+    { 12, 7, 7, 1, ms_acc_gorrito, off_acc_gorrito, ear_acc_gorrito }, // acc_gorrito
+    { 14, 6, 6, 1, ms_acc_lentes, off_acc_lentes, ear_acc_lentes }, // acc_lentes
+    { 14, 6, 6, 1, ms_acc_collar, off_acc_collar, ear_acc_collar }, // acc_collar
+    { 18, 8, 8, 1, ms_acc_bufanda, off_acc_bufanda, ear_acc_bufanda }, // acc_bufanda
+    { 10, 8, 8, 1, ms_acc_medalla, off_acc_medalla, ear_acc_medalla }, // acc_medalla
+    { 20, 9, 9, 1, ms_acc_birrete, off_acc_birrete, ear_acc_birrete }, // acc_birrete
+    { 13, 6, 6, 1, ms_acc_corona, off_acc_corona, ear_acc_corona }, // acc_corona
+    { 50, 12, 12, 1, ms_cama_caja_atras, off_cama_caja_atras, ear_cama_caja_atras }, // cama_caja_atras
+    { 50, 7, 7, 1, ms_cama_caja_frente, off_cama_caja_frente, ear_cama_caja_frente }, // cama_caja_frente
+    { 50, 10, 10, 1, ms_cama_cojin_atras, off_cama_cojin_atras, ear_cama_cojin_atras }, // cama_cojin_atras
+    { 1, 1, 1, 1, ms_cama_cojin_frente, off_cama_cojin_frente, ear_cama_cojin_frente }, // cama_cojin_frente
+    { 50, 6, 6, 1, ms_cama_canasta_atras, off_cama_canasta_atras, ear_cama_canasta_atras }, // cama_canasta_atras
+    { 50, 12, 12, 1, ms_cama_canasta_frente, off_cama_canasta_frente, ear_cama_canasta_frente }, // cama_canasta_frente
 };
+static const SprAcc accs[] = {
+    { &all[120], -4, -2, 1 }, // mono
+    { &all[121], 14, -2, 1 }, // flor
+    { &all[122], 2, -2, 1 }, // gorrito
+    { &all[123], 1, 9, 1 }, // lentes
+    { &all[124], 1, 17, 0 }, // collar
+    { &all[125], -1, 16, 1 }, // bufanda
+    { &all[126], 4, 17, 0 }, // medalla
+    { &all[127], -2, -2, 1 }, // birrete
+    { &all[128], 2, -2, 1 }, // corona
+};
+static const SprBed beds[] = {
+    { &all[129], 1, -7, &all[130], 1, 1 }, // caja
+    { &all[131], 1, -2, 0, 0, 0 }, // cojin
+    { &all[133], 1, -4, &all[134], 1, 1 }, // canasta
+};
+const SprAcc *spr_acc(int id) { return id >= 0 && id < ACC_N ? &accs[id] : 0; }
+const SprBed *spr_bed(int id) { return id >= 0 && id < BED_N ? &beds[id] : 0; }
 const SprSet *spr_anim(int who, int anim) { return &all[who * 7 + anim]; }
 const SprSet *spr_sit(int who, int emo) { return &all[63 + who * 5 + emo]; }
 const SprSet *spr_icon(int icon) { return &all[108 + icon]; }
@@ -9317,4 +9540,14 @@ void spr_draw(Canvas *c, const SprSet *s, int frame, int x, int y, bool flip) {
             blend(c, x + (flip ? s->w - 1 - sx : sx), y + sy, v);
         }
     }
+}
+void spr_draw_dressed(Canvas *c, const SprSet *s, int frame, int x, int y, bool flip, int acc, bool seated) {
+    spr_draw(c, s, frame, x, y, flip);
+    const SprAcc *a = spr_acc(acc);
+    if (!a || !s->ear) return;
+    int f = frame % s->n, ex = s->ear[2 * f], ey = s->ear[2 * f + 1];
+    if (ex < 0 || (!seated && !a->lying)) return;
+    int ax = ex + a->dx, ay = ey + a->dy;
+    if (flip) ax = s->w - ax - a->pic->w;
+    spr_draw(c, a->pic, 0, x + ax, y + ay, flip);
 }

@@ -1,6 +1,10 @@
-# Draft sheet of accessories and beds for the shop (v0.3). Draws them on the
-# cats as they are, so they can be judged before they go into the app.
-#   python3 tools/accesorios.py OUT.png
+# The accessories and beds of the shop (v0.3), drawn here as text so they are
+# easy to change. Two uses:
+#   python3 tools/accesorios.py OUT.png    a sheet with them on the cats, to judge them
+#   python3 tools/accesorios.py --art      writes art/acc_*.png, art/cama_*.png and
+#                                          art/accesorios.json for tools/sprites.py
+# Places are given on the sitting cat (36x40), whose left ear tip (the light edge
+# above it) is at (7, 3); in the app they follow that tip on every picture.
 import os, sys
 from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -199,5 +203,29 @@ def main(out):
         sheet.alpha_composite(im, (20 + i * (36 * S + 16), y2 + 30))
     sheet.convert('RGB').save(out)
 
+EAR = (7, 3)
+KEYS = {'Moño': 'mono', 'Flor': 'flor', 'Gorrito': 'gorrito', 'Lentes': 'lentes', 'Collar': 'collar', 'Bufanda': 'bufanda',
+        'Medalla': 'medalla', 'Birrete': 'birrete', 'Corona': 'corona', 'Caja': 'caja', 'Cojín': 'cojin', 'Canasta': 'canasta'}
+
+def art():
+    import json
+    meta = {'acc': [], 'beds': []}
+    for name, streak, (x, y), lying, rows in ACC:
+        k = KEYS[name]
+        sprite(rows).save(os.path.join(ART, f'acc_{k}.png'))
+        meta['acc'].append({'key': k, 'dx': x - EAR[0], 'dy': y - EAR[1], 'lying': lying, 'streak': streak})
+    for name, bed in BEDS:
+        k = KEYS[name]
+        back, bp, front, fp = bed()
+        back.save(os.path.join(ART, f'cama_{k}_atras.png'))
+        e = {'key': k, 'bx': bp[0], 'by': bp[1] - 26}      # the lying cat's window edge is row 26
+        if front:
+            front.save(os.path.join(ART, f'cama_{k}_frente.png'))
+            e.update(fx=fp[0], fy=fp[1] - 26)
+        meta['beds'].append(e)
+    json.dump(meta, open(os.path.join(ART, 'accesorios.json'), 'w'), indent=1, ensure_ascii=False)
+    print(len(meta['acc']), 'accessories,', len(meta['beds']), 'beds')
+
 if __name__ == '__main__':
-    main(sys.argv[1] if len(sys.argv) > 1 else 'accesorios.png')
+    if len(sys.argv) > 1 and sys.argv[1] == '--art': art()
+    else: main(sys.argv[1] if len(sys.argv) > 1 else 'accesorios.png')

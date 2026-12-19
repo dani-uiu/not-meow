@@ -3,6 +3,7 @@
 // with a pretend platform, so the screens can be looked at without Windows or a Mac.
 #include "../src/plat.h"
 #include "../src/sprites.h"
+#include "../src/shop.h"
 #include "../src/ui.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -242,6 +243,41 @@ int main(void) {
         app_debug_screen(3, 0); app_frame(&c, &wheel2); app_frame(&c, &in);
         snprintf(n, sizeof n, "32-ajustes-al-dia-%s", sfx); save(&c, n, 2);
         fake_now = keep2;
+        // croquetas and the shop
+        int keep_who = m->s.who; Settings keep_s = m->s;
+        m->s.coins = 245; m->s.coins_day = day_key(fake_now); m->s.coins_today = 30; m->s.best_streak = 9;
+        m->s.owned = (1u << ACC_MONO) | (1u << ACC_LENTES) | (1u << (IT_BED0 + BED_CAJA));
+        m->s.wear = ACC_LENTES + 1; m->s.bed = BED_CAJA + 1;
+        app_debug_screen(12, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "33-tienda-%s", sfx); save(&c, n, 2);
+        Input sdown = none(); sdown.mx = 150; sdown.my = 300; sdown.wheel = -1000;
+        app_frame(&c, &sdown); app_frame(&c, &sdown); app_frame(&c, &in);
+        snprintf(n, sizeof n, "34-tienda-abajo-%s", sfx); save(&c, n, 2);
+        app_debug_screen(0, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "35-inicio-croquetas-%s", sfx); save(&c, n, 2);
+        m->s.who = WHO_PANPAN; m->s.wear = ACC_MEDALLA + 1; m->s.bed = 0;
+        app_debug_screen(12, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "36-tienda-panpan-%s", sfx); save(&c, n, 2);
+        m->s = keep_s; m->s.who = keep_who;
+    }
+    {   // the cat on a covered window with a bed and glasses
+        Settings keep_s = m->s;
+        m->s.owned = (1u << ACC_LENTES) | (1u << ACC_GORRITO) | (1u << (IT_BED0 + BED_CAJA)) | (1u << (IT_BED0 + BED_COJIN)) | (1u << (IT_BED0 + BED_CANASTA));
+        int wears[] = { ACC_LENTES, ACC_GORRITO, ACC_LENTES }, bedsel[] = { BED_CAJA, BED_COJIN, BED_CANASTA };
+        Canvas cat = canvas_new(CAT_W * 4, CAT_H * 3);
+        for (int r = 0; r < 3; r++) {
+            m->s.wear = wears[r] + 1; m->s.bed = bedsel[r] + 1; m->s.who = r == 1 ? WHO_TRIKI : WHO_MISIFUS;
+            int anims[] = { AN_LLEGAR, AN_ECHADO, AN_MOLESTO, AN_DORMIDO };
+            for (int a = 0; a < 4; a++) {
+                Cat k = { 0 }; k.anim = anims[a]; k.frame = 1;
+                Canvas one = canvas_new(CAT_W, CAT_H); cat_draw(&one, &k);
+                for (int y = 0; y < CAT_H; y++) for (int x = 0; x < CAT_W; x++) cat.px[(r * CAT_H + y) * cat.w + a * CAT_W + x] = one.px[y * CAT_W + x];
+                canvas_free(&one);
+            }
+        }
+        save(&cat, "37-ventana-con-cama", 3);
+        canvas_free(&cat);
+        m->s = keep_s;
     }
     int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN };
     for (int wi = 0; wi < (int)(sizeof whos / sizeof *whos); wi++) {
