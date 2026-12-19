@@ -545,33 +545,77 @@ static void home(i64 now) {
     else text_wrap(ui.c, state, 12, 55, APP_W - 24, INK, 2);
     if (!M.s.apps && button(12, 80, 130, 20, T("Elegir apps", "Choose apps"), B_MAIN)) go(S_APPS);
 
-    // the list: what counts now first, then the rest by due date, finished last
-    int order[TASKS_MAX], k = 0;
-    for (int pass = 0; pass < 3; pass++) {
-        int start = k;
-        for (int i = 0; i < M.n; i++) {
-            Task *t = &M.t[i];
-            int p = task_counts(&M, t, now) ? 0 : t->state == ST_PENDING ? 1 : 2;
-            if (p == pass) order[k++] = i;
-        }
-        for (int a = start; a < k; a++) for (int z = a + 1; z < k; z++) if (M.t[order[z]].due < M.t[order[a]].due) { int x = order[a]; order[a] = order[z]; order[z] = x; }
-    }
-    int top = M.s.apps ? 84 : 108, y = top + 4;
+    // the list, by day: today (and anything late) first, then the days ahead, then the days before
+    static ViewRow rows[TASKS_MAX * 2];
+    static bool filters_open;
+    int hidden = 0;
+    int k = task_view(&M, now, rows, TASKS_MAX * 2, &hidden);
+    int top = M.s.apps ? 84 : 108;
     Canvas *c = ui.c;
     ui.scroll = 0;
-    // a simple clipped list
+    // what the filters show, and the button that opens them
+    {
+        char sum[160], a[64], bk[64];
+        int av = M.s.view_ahead, bv = M.s.view_back;
+        if (av == 0) snprintf(a, sizeof a, "%s", T("Hoy", "Today"));
+        else if (av == VIEW_ALL) snprintf(a, sizeof a, "%s", T("Hoy y todo lo que viene", "Today and all ahead"));
+        else if (av == 1) snprintf(a, sizeof a, "%s", T("Hoy y mañana", "Today and tomorrow"));
+        else snprintf(a, sizeof a, T("Hoy y %d días más", "Today and %d more days"), av);
+        if (M.s.view_hide_done) snprintf(bk, sizeof bk, "%s", T(", sin hechas", ", nothing done"));
+        else if (bv == 0) snprintf(bk, sizeof bk, "%s", T(", hechas de hoy", ", done today"));
+        else if (bv == 1) snprintf(bk, sizeof bk, "%s", T(", hechas desde ayer", ", done since yesterday"));
+        else if (bv == VIEW_ALL) snprintf(bk, sizeof bk, "%s", T(", todo lo hecho", ", everything done"));
+        else snprintf(bk, sizeof bk, T(", hechas en %d días", ", done in %d days"), bv);
+        snprintf(sum, sizeof sum, "%s%s", a, bk);
+        char tb[200];
+        int bw = text_w(T("Filtros", "Filters")) + 26;
+        text(c, text_fit(sum, APP_W - 30 - bw, tb, sizeof tb), 12, top + 4, MUTED);
+        if (button(APP_W - 8 - bw, top, bw, 16, "", filters_open ? B_MAIN : B_PLAIN)) filters_open = !filters_open;
+        u32 ink = filters_open ? CREAM : INK;
+        int fx = APP_W - 8 - bw + 7, fy = top + 5;                 // a little funnel
+        rect(c, fx, fy, 7, 1, ink); rect(c, fx + 1, fy + 2, 5, 1, ink); rect(c, fx + 2, fy + 4, 3, 1, ink); rect(c, fx + 3, fy + 5, 1, 2, ink);
+        text(c, T("Filtros", "Filters"), fx + 11, top + 4, ink);
+    }
+    top += 20;
+    int y = top + 4;
     static int list_scroll;
     int list_h = APP_H - 34 - top;
-    int total = k * 30;
-    if (over_area(0, top, APP_W, list_h)) list_scroll -= ui.in->wheel;
+    int total = 0;
+    for (int j = 0; j < k; j++) total += rows[j].task < 0 ? (j ? 18 : 14) : 30;
+    if (hidden) total += 18;
+    if (!filters_open && over_area(0, top, APP_W, list_h)) list_scroll -= ui.in->wheel;
     if (list_scroll > total - list_h) list_scroll = total - list_h;
     if (list_scroll < 0) list_scroll = 0;
-    if (!k) text_wrap(c, T("Aún no tienes tareas. Las de Canvas llegan solas cuando conectes tu cuenta en Ajustes.", "No tasks yet. Canvas assignments arrive by themselves once you connect your account in Settings."), 12, y + 6, APP_W - 24, MUTED, 3);
+    if (!M.n) text_wrap(c, T("Aún no tienes tareas. Las de Canvas llegan solas cuando conectes tu cuenta en Ajustes.", "No tasks yet. Canvas assignments arrive by themselves once you connect your account in Settings."), 12, y + 6, APP_W - 24, MUTED, 3);
+    else if (!k) text_wrap(c, T("Nada que mostrar con estos filtros.", "Nothing to show with these filters."), 12, y + 6, APP_W - 24, MUTED, 3);
+    int ry = y - list_scroll;
     for (int j = 0; j < k; j++) {
-        Task *t = &M.t[order[j]];
-        int ry = y + j * 30 - list_scroll;
-        if (ry + 28 < top || ry > top + list_h) continue;
-        bool over = ui.in->mx >= 8 && ui.in->mx < APP_W - 8 && ui.in->my >= ry && ui.in->my < ry + 27 && ui.in->my >= top && ui.in->my < top + list_h;
+        if (rows[j].task < 0) {                                       // a day's heading
+            if (j) ry += 4;
+            if (ry + 12 >= top && ry < top + list_h) {
+                int key = rows[j].day;
+                i64 at = time_of(key / 10000, key / 100 % 100, key % 100, 12, 0, 0);
+                bool today = key == day_key(now);
+                char dl[48];
+                fmt_day(at, now, dl, sizeof dl);
+                if (dl[0] >= 'a' && dl[0] <= 'z') dl[0] = (char)(dl[0] - 32);
+                text(c, dl, 12, ry + 2, today ? INK : MUTED);
+                int open_n = 0, all_n = 0;
+                for (int z = j + 1; z < k && rows[z].task >= 0; z++) { all_n++; open_n += M.t[rows[z].task].state == ST_PENDING; }
+                char cnt[48];
+                if (open_n && open_n < all_n) snprintf(cnt, sizeof cnt, T("%d de %d pendientes", "%d of %d to do"), open_n, all_n);
+                else if (open_n) snprintf(cnt, sizeof cnt, open_n == 1 ? T("1 pendiente", "1 to do") : T("%d pendientes", "%d to do"), open_n);
+                else snprintf(cnt, sizeof cnt, all_n == 1 ? T("1 hecha", "1 done") : T("%d hechas", "%d done"), all_n);
+                int tx = 12 + text_w(dl) + 6, cw = text_w(cnt);
+                hline(c, tx, ry + 6, APP_W - 18 - cw - tx, SHADOW);
+                text(c, cnt, APP_W - 12 - cw, ry + 2, MUTED);
+            }
+            ry += 14;
+            continue;
+        }
+        Task *t = &M.t[rows[j].task];
+        if (ry + 28 < top || ry > top + list_h) { ry += 30; continue; }
+        bool over = !filters_open && ui.in->mx >= 8 && ui.in->mx < APP_W - 8 && ui.in->my >= ry && ui.in->my < ry + 27 && ui.in->my >= top && ui.in->my < top + list_h;
         bool counts = task_counts(&M, t, now);
         bool open = t->state == ST_PENDING;
         u32 bg = !open ? PAPER : over ? WHITE : CREAM;
@@ -602,10 +646,35 @@ static void home(i64 now) {
         text(c, text_fit(sub, APP_W - 70, tb, sizeof tb), 41, ry + 14, t->due < now && t->state == ST_PENDING ? ACCENT : MUTED);
         if (over) ui.hand = true;
         if (over && ui.in->pressed) { open_task = t->id; go(S_TASK); }
+        ry += 30;
+    }
+    if (hidden && ry < top + list_h) {
+        char hb[96];
+        snprintf(hb, sizeof hb, hidden == 1 ? T("1 tarea más fuera de los filtros", "1 more task outside the filters") : T("%d tareas más fuera de los filtros", "%d more tasks outside the filters"), hidden);
+        text(c, hb, 12, ry + 6, MUTED);
     }
     // keep the list inside its box
     paper(c, top - 4, 4);
     hline(c, 8, top - 1, APP_W - 16, SHADOW);
+    if (filters_open) {
+        static const int days[] = { 0, 1, 7, 30, VIEW_ALL };
+        const char *lab[] = { T("Hoy", "Today"), "1", "7", "30", T("Todo", "All") };
+        int px = 8, py = top - 2, pw = APP_W - 16, ph = 104;
+        bool inside = over_area(px, py, pw, ph) || over_area(APP_W - 80, top - 22, 72, 18);
+        panel(px, py, pw, ph);
+        int ia = 0, ib = 0;
+        for (int i = 0; i < 5; i++) { if (days[i] == M.s.view_ahead) ia = i; if (days[i] == M.s.view_back) ib = i; }
+        text(c, T("Pendientes: cuántos días adelante", "To do: how many days ahead"), px + 8, py + 7, INK);
+        if (chips(px + 8, py + 19, lab, 5, &ia)) { M.s.view_ahead = days[ia]; changed(); }
+        bool show = !M.s.view_hide_done;
+        if (toggle(px + 8, py + 42, T("Mostrar las hechas", "Show what is done"), &show)) { M.s.view_hide_done = !show; changed(); }
+        u32 col = show ? INK : MUTED;
+        text(c, T("Hechas: cuántos días atrás", "Done: how many days back"), px + 8, py + 60, col);
+        if (show && chips(px + 8, py + 72, lab, 5, &ib)) { M.s.view_back = days[ib]; changed(); }
+        if (!show) { int x = px + 8; for (int i = 0; i < 5; i++) { int w = text_w(lab[i]) + 12; box(c, x, py + 72, w, 15, PAPER, SHADOW); text(c, lab[i], x + 6, py + 75, MUTED); x += w + 4; } }
+        text(c, T("Lo que tapa ahora y lo atrasado siempre sale.", "What covers now and anything late always shows."), px + 8, py + 92, MUTED);
+        if (ui.in->pressed && !inside) filters_open = false;
+    }
     footer();
     if (button(8, APP_H - 27, 120, 20, T("+ Nueva tarea", "+ New task"), B_MAIN)) go(S_NEW);
     if (block && link_text(APP_W - 10 - text_w(T("Salida de emergencia", "Emergency exit")), APP_H - 20, T("Salida de emergencia", "Emergency exit"))) { exit_then_quit = false; go(S_EXIT); }

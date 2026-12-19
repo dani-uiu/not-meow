@@ -74,6 +74,8 @@ typedef struct {
     bool canvas_import;        // bring Canvas assignments in by themselves
     bool autostart;            // open when you sign in
     Block block[BLOCKS_MAX]; int blocks; int next_block;
+    int view_ahead, view_back; // the home list: how many days ahead and back it shows (VIEW_ALL: no limit)
+    bool view_hide_done;       // the home list leaves out what is done or was given up
 } Settings;
 
 #define TASKS_MAX 200
@@ -137,6 +139,19 @@ enum { KONAMI_OTHER, KONAMI_UP, KONAMI_DOWN, KONAMI_LEFT, KONAMI_RIGHT, KONAMI_B
 int konami_feed(int step, int key);
 // Time tasks whose timer ran out, witness waits that expired.
 void tick_rules(Model *m, i64 now);
+
+// ---- the home list ---------------------------------------------------------
+// Tasks grouped by day: today first (with anything late), then the days ahead,
+// then the days before, newest first. A task's day: today when it counts now or
+// is late; else the day you planned it for, or the day it is due. Something done
+// goes on the day it was done. Settings.view_* choose what shows; what counts now
+// and what is late always shows, so the cat never covers for a task you cannot see.
+#define VIEW_ALL (-1)
+typedef struct { int day, task; } ViewRow;      // day: yyyymmdd; task: index into Model.t, -1 for a day's heading
+int task_day(const Model *m, const Task *t, i64 now);   // days from today (negative: before)
+// Fills rows (headings and tasks) and returns how many; *hidden gets how many tasks the filters leave out.
+int task_view(const Model *m, i64 now, ViewRow *rows, int cap, int *hidden);
+bool view_choice_ok(int days);                  // 0, 1, 7, 30 or VIEW_ALL
 
 // ---- saving ----------------------------------------------------------------
 // Text, one "key=value" per line, sections in [brackets].

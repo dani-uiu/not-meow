@@ -72,6 +72,8 @@ void model_defaults(Model *m) {
     m->s.next_block = 1;
     m->s.canvas_import = true;
     m->s.autostart = true;
+    m->s.view_ahead = 7;
+    m->s.view_back = 1;
 }
 Task *task_add(Model *m) {
     if (m->n >= TASKS_MAX) return 0;
@@ -212,6 +214,60 @@ bool should_block(const Model *m, i64 now) {
     return in_hours(&m->s, now) && pending_now(m, now) > 0;
 }
 
+// ---- the home list ----
+static int days_between(i64 from, i64 to) {        // whole local days, rounding across DST
+    double d = (double)(day_start_of(to) - day_start_of(from)) / 86400.0;
+    return (int)(d < 0 ? d - 0.5 : d + 0.5);
+}
+bool view_choice_ok(int days) { return days == 0 || days == 1 || days == 7 || days == 30 || days == VIEW_ALL; }
+int task_day(const Model *m, const Task *t, i64 now) {
+    if (t->state != ST_PENDING) return days_between(now, t->done_at ? t->done_at : t->due);
+    if (task_counts(m, t, now)) return 0;
+    int d = t->plan_at ? days_between(now, t->plan_at) : -1;
+    if (d < 0) d = days_between(now, t->due);
+    return d < 0 ? 0 : d;
+}
+static bool view_shows(const Model *m, const Task *t, int d, i64 now) {
+    const Settings *s = &m->s;
+    if (t->state != ST_PENDING) return !s->view_hide_done && (s->view_back == VIEW_ALL || d >= -s->view_back);
+    if (d == 0 || task_counts(m, t, now)) return true;
+    return s->view_ahead == VIEW_ALL || d <= s->view_ahead;
+}
+// today, 1, 2, 3 ... then -1, -2 ...
+static int day_rank(int d) { return d >= 0 ? d : 100000 - d; }
+// inside a day: what counts first, then what is pending by when it is due, then what is done, newest first
+static int in_day_rank(const Model *m, const Task *t, i64 now) { return task_counts(m, t, now) ? 0 : t->state == ST_PENDING ? 1 : 2; }
+static bool before(const Model *m, int a, int b, const int *day, i64 now) {
+    const Task *x = &m->t[a], *y = &m->t[b];
+    int ra = day_rank(day[a]), rb = day_rank(day[b]);
+    if (ra != rb) return ra < rb;
+    int ia = in_day_rank(m, x, now), ib = in_day_rank(m, y, now);
+    if (ia != ib) return ia < ib;
+    if (ia == 2) return x->done_at > y->done_at;
+    return x->due < y->due;
+}
+int task_view(const Model *m, i64 now, ViewRow *rows, int cap, int *hidden) {
+    int day[TASKS_MAX], pick[TASKS_MAX], k = 0, gone = 0, n = 0;
+    for (int i = 0; i < m->n; i++) {
+        day[i] = task_day(m, &m->t[i], now);
+        if (view_shows(m, &m->t[i], day[i], now)) pick[k++] = i; else gone++;
+    }
+    for (int a = 1; a < k; a++) {                  // insertion sort, stable
+        int v = pick[a], z = a;
+        while (z > 0 && before(m, v, pick[z - 1], day, now)) { pick[z] = pick[z - 1]; z--; }
+        pick[z] = v;
+    }
+    int last = 1 << 30;
+    for (int j = 0; j < k && n < cap; j++) {
+        int d = day[pick[j]];
+        int key = day_key(day_start_of(now) + (i64)d * 86400 + 12 * 3600);   // noon of that day: safe across DST
+        if (d != last) { rows[n].day = key; rows[n].task = -1; n++; last = d; if (n >= cap) break; }
+        rows[n].day = key; rows[n].task = pick[j]; n++;
+    }
+    if (hidden) *hidden = gone;
+    return n;
+}
+
 void task_finish(Model *m, Task *t, int how, i64 now) {
     if (t->state != ST_PENDING) return;
     t->state = ST_DONE; t->how = how; t->done_at = now;
@@ -314,6 +370,7 @@ char *model_write(const Model *m) {
     kv_i(&b, "lang", s->lang);
     kv_i(&b, "pause_until", s->pause_until);
     kv_i(&b, "canvas_import", s->canvas_import); kv_i(&b, "autostart", s->autostart);
+    kv_i(&b, "view_ahead", s->view_ahead); kv_i(&b, "view_back", s->view_back); kv_i(&b, "view_hide_done", s->view_hide_done);
     for (int i = 0; i < s->apps; i++) { put_s(&b, "[app]\n"); kv_s(&b, "id", s->app[i].id); kv_s(&b, "name", s->app[i].name); }
     for (int i = 0; i < s->blocks; i++) {
         const Block *k = &s->block[i];
@@ -391,6 +448,7 @@ void model_read(Model *m, const char *text) {
             I("luna", s->luna); I("luna_seen", s->luna_seen); I("last_day", s->last_day);
             I("day_good", s->day_good); I("day_bad", s->day_bad); I("lang", s->lang);
             I("pause_until", s->pause_until); I("canvas_import", s->canvas_import); I("autostart", s->autostart);
+            I("view_ahead", s->view_ahead); I("view_back", s->view_back); I("view_hide_done", s->view_hide_done);
         } else if (sec == SEC_APP && a) {
             if (0) {} S("id", a->id); S("name", a->name);
         } else if (sec == SEC_BLOCK && bk) {
@@ -420,6 +478,8 @@ void model_read(Model *m, const char *text) {
     if (s->day_start < 0 || s->day_start > 1440) s->day_start = 480;
     if (s->day_end < 0 || s->day_end > 1440) s->day_end = 1290;
     if (s->net_hours < 1 || s->net_hours > 72) s->net_hours = 12;
+    if (!view_choice_ok(s->view_ahead)) s->view_ahead = 7;
+    if (!view_choice_ok(s->view_back)) s->view_back = 1;
     for (int i = 0; i < s->blocks; i++) {
         Block *x = &s->block[i];
         if (x->id < 1) x->id = s->next_block > 0 ? s->next_block : 1;

@@ -108,6 +108,21 @@ int main(void) {
     t->due = time_of(2027, 1, 12, 23, 59, 0); str_copy(t->path, "C:\\Users\\dani\\Documents\\reporte.docx", PATH_MAX_NM); t->created = fake_now - 86400 * 3;
     t = task_add(m); str_copy(t->title, "Quiz 3: derivadas · Cálculo", TITLE_MAX); t->kind = KIND_DELIVER; t->free = FREE_CANVAS;
     t->due = time_of(2027, 1, 11, 23, 59, 0); t->state = ST_DONE; t->how = HOW_CANVAS; t->done_at = fake_now - 3600;
+    // some history and some tasks further ahead, for the list by days
+    struct { const char *title; int st; i64 done; } past[] = {
+        { "Tarea 5: integrales", ST_DONE, time_of(2027, 1, 12, 20, 10, 0) },
+        { "Lectura cap. 3 · Física", ST_DONE, time_of(2027, 1, 11, 18, 30, 0) },
+        { "Ejercicios de repaso", ST_GAVE_UP, time_of(2027, 1, 10, 22, 0, 0) },
+        { "Laboratorio 2 · Química", ST_DONE, time_of(2027, 1, 3, 12, 0, 0) },
+    };
+    for (int i = 0; i < 4; i++) {
+        t = task_add(m); str_copy(t->title, past[i].title, TITLE_MAX); t->kind = KIND_DELIVER; t->free = FREE_FILE;
+        t->state = past[i].st; t->how = past[i].st == ST_DONE ? HOW_BY_HAND : HOW_NONE; t->done_at = past[i].done; t->due = past[i].done + 3600; t->created = t->done_at - 86400 * 2;
+    }
+    t = task_add(m); str_copy(t->title, "Exposición · Ética", TITLE_MAX); t->kind = KIND_DELIVER; t->free = FREE_FILE;
+    t->due = time_of(2027, 1, 16, 9, 0, 0); t->created = fake_now - 86400;
+    t = task_add(m); str_copy(t->title, "Examen parcial · Cálculo", TITLE_MAX); t->kind = KIND_DELIVER; t->free = FREE_WITNESS;
+    t->due = time_of(2027, 1, 28, 11, 0, 0); t->created = fake_now - 86400;
     // planned: the essay today at 5, the project in a work block on weekdays
     task_find(m, 3)->plan_at = time_of(2027, 1, 13, 17, 0, 0);
     Block *bk = block_add(&m->s); str_copy(bk->name, "Tarde de estudio", sizeof bk->name);
@@ -178,6 +193,25 @@ int main(void) {
         snprintf(n, sizeof n, "22-descanso-%s", sfx); save(&c, n, 2);
         ens->state = st; rep->state = st5; lee->state = st2; can->state = st3;
         fake_now = keep;
+        // the list by days, its filters, and a wider look
+        app_debug_screen(0, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "23-por-dias-%s", sfx); save(&c, n, 2);
+        Input open = none(); open.mx = APP_W - 20; open.my = 92; open.pressed = true; open.down = true;
+        app_frame(&c, &open); app_frame(&c, &in);
+        snprintf(n, sizeof n, "24-filtros-%s", sfx); save(&c, n, 2);
+        Input shut = none(); shut.mx = 150; shut.my = 380; shut.pressed = true;   // a click outside closes them
+        app_frame(&c, &shut); app_frame(&c, &in);
+        m->s.view_ahead = VIEW_ALL; m->s.view_back = 30;
+        app_frame(&c, &in);
+        snprintf(n, sizeof n, "25-todo-%s", sfx); save(&c, n, 2);
+        Input down = none(); down.mx = 150; down.my = 250; down.wheel = -400;
+        app_frame(&c, &down); app_frame(&c, &in);
+        snprintf(n, sizeof n, "26-todo-abajo-%s", sfx); save(&c, n, 2);
+        m->s.view_hide_done = true; m->s.view_ahead = 0;
+        Input up = none(); up.mx = 150; up.my = 250; up.wheel = 4000;
+        app_frame(&c, &up); app_frame(&c, &in);
+        snprintf(n, sizeof n, "27-solo-hoy-%s", sfx); save(&c, n, 2);
+        m->s.view_hide_done = false; m->s.view_ahead = 7; m->s.view_back = 1;
     }
     int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY };
     for (int wi = 0; wi < 5; wi++) {

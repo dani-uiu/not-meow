@@ -434,9 +434,47 @@ static void test_bridge(void) {
     CHECK(fk.writes == 2 && fk.seen_writes == 2);          // went stale after 30 s: one more message
 }
 
+// The home list: by day, and only what the filters let through.
+static void test_view(void) {
+    Model m; model_defaults(&m);
+    CHECK(m.s.view_ahead == 7 && m.s.view_back == 1 && !m.s.view_hide_done);
+    i64 now = at(2027, 1, 13, 10, 20);
+    m.s.day_start = 0; m.s.day_end = 1439;
+    Task *late = task_add(&m); late->kind = KIND_DELIVER; late->due = at(2027, 1, 12, 23, 59);           // late: shows today
+    Task *soon = task_add(&m); soon->kind = KIND_DELIVER; soon->due = at(2027, 1, 16, 9, 0);              // in 3 days
+    Task *far = task_add(&m); far->kind = KIND_DELIVER; far->due = at(2027, 1, 28, 11, 0);                // in 15 days
+    Task *plan = task_add(&m); plan->kind = KIND_DELIVER; plan->due = at(2027, 2, 20, 23, 59); plan->plan_at = at(2027, 1, 13, 17, 0);  // planned today
+    Task *y = task_add(&m); y->state = ST_DONE; y->done_at = at(2027, 1, 12, 20, 10); y->due = y->done_at;  // done yesterday
+    Task *old = task_add(&m); old->state = ST_DONE; old->done_at = at(2027, 1, 3, 12, 0); old->due = old->done_at;
+    CHECK(task_day(&m, late, now) == 0 && task_day(&m, soon, now) == 3 && task_day(&m, far, now) == 15);
+    CHECK(task_day(&m, plan, now) == 0 && task_day(&m, y, now) == -1 && task_day(&m, old, now) == -10);
+    ViewRow r[40]; int hidden = -1;
+    int n = task_view(&m, now, r, 40, &hidden);
+    // Hoy: late, plan ; +3: soon ; ayer: y   (far and old are left out)
+    CHECK(hidden == 2 && n == 7);
+    CHECK(r[0].task == -1 && r[0].day == 20270113 && r[1].task == 0 && r[2].task == 3);
+    CHECK(r[3].task == -1 && r[3].day == 20270116 && r[4].task == 1);
+    CHECK(r[5].task == -1 && r[5].day == 20270112 && r[6].task == 4);
+    m.s.view_ahead = VIEW_ALL; m.s.view_back = VIEW_ALL;
+    n = task_view(&m, now, r, 40, &hidden);
+    CHECK(hidden == 0 && n == 11 && r[n - 1].task == 5 && r[n - 2].task == -1 && r[n - 2].day == 20270103);
+    m.s.view_hide_done = true; m.s.view_ahead = 0;
+    n = task_view(&m, now, r, 40, &hidden);
+    CHECK(hidden == 4 && n == 3);                         // only today, and the late one stays
+    // what covers now always shows, however far its due date
+    m.s.view_ahead = 0;
+    CHECK(task_counts(&m, plan, at(2027, 1, 13, 17, 30)));
+    // saved and read back; a value the list does not offer goes back to the default
+    m.s.view_ahead = 30; m.s.view_back = 0;
+    char *txt = model_write(&m); Model b; model_read(&b, txt); free(txt);
+    CHECK(b.s.view_ahead == 30 && b.s.view_back == 0 && b.s.view_hide_done);
+    model_read(&b, "[settings]\nview_ahead=5\nview_back=-7\n");
+    CHECK(b.s.view_ahead == 7 && b.s.view_back == 1);
+}
+
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
-    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge();
+    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }
