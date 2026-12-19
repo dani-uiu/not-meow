@@ -5,6 +5,8 @@
 // --host: the helper (Linux); its manifest goes where Firefox looks for it, and
 //         "EXE --state ..." stands in for the app.
 // The page is open before the extension arrives, like a tab you already had.
+// Firefox does not let a test open the extension's own window, so a copy of the
+// extension made for the test puts the site on the list when it is installed.
 import puppeteer from 'puppeteer';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -18,7 +20,6 @@ const data = path.resolve(arg('--data', 'ci-ext-ff'));
 const out = path.resolve(arg('--out', 'ext-shots-ff'));
 const host = path.resolve(arg('--host', 'build/host_posix'));
 const firefox = arg('--firefox', process.env.FIREFOX_BIN || 'firefox');
-const UUID = '6f0d3c2a-7d1e-4b8a-9c55-2f4e1a6b9d70';   // the extension's address inside this Firefox, fixed so the test can open its window
 fs.mkdirSync(data, { recursive: true });
 fs.mkdirSync(out, { recursive: true });
 
@@ -33,6 +34,14 @@ fs.mkdirSync(hosts, { recursive: true });
 execFileSync(host, ['--manifest-firefox', host, hosts]);
 console.log(fs.readFileSync(path.join(hosts, 'dev.daniui.notmeow.json'), 'utf8'));
 state('blocking');
+
+// the copy for the test: the same files, and one line that adds the test site
+const copia = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-ff-ext-'));
+fs.cpSync(ext, copia, { recursive: true });
+fs.writeFileSync(path.join(copia, 'prueba.js'), "chrome.runtime.onInstalled.addListener(() => chrome.storage.local.set({ sitios: ['127.0.0.1'] }));\n");
+const man = JSON.parse(fs.readFileSync(path.join(copia, 'manifest.json'), 'utf8'));
+man.background.scripts.push('prueba.js');
+fs.writeFileSync(path.join(copia, 'manifest.json'), JSON.stringify(man, null, 2));
 
 const server = http.createServer((q, r) => {
   r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -49,35 +58,16 @@ const browser = await puppeteer.launch({
   headless: true,
   defaultViewport: { width: 1000, height: 680 },
   env: { ...process.env, NOTMEOW_DIR: data },
-  extraPrefsFirefox: {
-    'extensions.webextensions.uuids': JSON.stringify({ 'not-meow@daniui.dev': UUID }),
-    'intl.locale.requested': 'es-MX',
-  },
+  extraPrefsFirefox: { 'intl.locale.requested': 'es-MX' },
 });
 try {
   console.log('firefox:', await browser.version());
   const page = await browser.newPage();
   await page.goto(url);
   await sleep(500);
-  const id = await browser.installExtension(ext);
+  const id = await browser.installExtension(copia);
   ok(id === 'not-meow@daniui.dev', `the extension installs with its id (${id})`);
   await sleep(2000);
-
-  // add the site from the extension's own little window, the way you would
-  const win = await browser.newPage();
-  await win.setViewport({ width: 400, height: 600 });
-  await win.goto(`moz-extension://${UUID}/ventana.html`);
-  let conectada = false;
-  for (let i = 0; i < 40 && !conectada; i++) {
-    conectada = await win.evaluate(() => /Conectada|Connected/.test(document.body.innerText));
-    if (!conectada) await sleep(500);
-  }
-  ok(conectada, 'the extension reached the helper');
-  await win.type('input', '127.0.0.1');
-  await win.keyboard.press('Enter');
-  await sleep(800);
-  ok(await win.evaluate(() => document.body.innerText.includes('127.0.0.1')), 'the site is on the list');
-  await win.screenshot({ path: path.join(out, 'ff-ventana.png') });
 
   const covered = () => page.evaluate(() => document.documentElement.getAttribute('data-not-meow') === 'tapado');
   const until = async (want, ms) => { for (let t = 0; t < ms; t += 250) { if ((await covered()) === want) return true; await sleep(250); } return false; };
@@ -112,7 +102,7 @@ try {
   await browser.close();
   server.close();
 }
-for (const f of ['ff-tapado', 'ff-ventana']) {
+for (const f of ['ff-tapado']) {
   const p = path.join(out, `${f}.png`);
   if (fs.existsSync(p)) { console.log(`BEGIN ${f}`); console.log(fs.readFileSync(p).toString('base64')); console.log(`END ${f}`); }
 }
