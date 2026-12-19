@@ -22,6 +22,7 @@ void plat_random(uint8_t *o, int n) { for (int i = 0; i < n; i++) o[i] = (uint8_
 int plat_http_get(const char *u, const char *b) { (void)u; (void)b; return 0; }
 bool plat_http_take(int id, HttpResp *r) { (void)id; (void)r; return false; }
 int plat_http_download(const char *u) { (void)u; return 0; }
+int plat_http_send(const char *m, const char *u, const char *b, const char *d) { (void)m; (void)u; (void)b; (void)d; return 0; }
 bool plat_update_place_ok(void) { return true; }
 bool plat_install_update(const char *d, size_t l) { (void)d; (void)l; return false; }
 bool plat_main_visible(void) { return true; }
@@ -51,6 +52,7 @@ Model *app_debug_model(void);
 void app_debug_welcome(int step);
 void app_debug_block(int id);
 void app_debug_update(const char *version, int state, bool now_pressed);
+void app_debug_friends(bool in_group);
 
 static void save(const Canvas *c, const char *name, int S) {
     char p[300]; snprintf(p, sizeof p, "build/shots/%s.ppm", name);
@@ -258,6 +260,21 @@ int main(void) {
         m->s.who = WHO_PANPAN; m->s.wear = ACC_MEDALLA + 1; m->s.bed = 0;
         app_debug_screen(12, 0); app_frame(&c, &in); app_frame(&c, &in);
         snprintf(n, sizeof n, "36-tienda-panpan-%s", sfx); save(&c, n, 2);
+        // friends: before joining, and in a group
+        app_debug_friends(false);
+        str_copy(m->s.my_name, "Dani", sizeof m->s.my_name);
+        app_debug_screen(13, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "38-amigos-sin-grupo-%s", sfx); save(&c, n, 2);
+        app_debug_friends(true); m->s.wear = ACC_LENTES + 1;
+        app_debug_screen(13, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "39-amigos-%s", sfx); save(&c, n, 2);
+        Input fdown = none(); fdown.mx = 150; fdown.my = 300; fdown.wheel = -1000;
+        app_frame(&c, &fdown); app_frame(&c, &fdown); app_frame(&c, &in);
+        snprintf(n, sizeof n, "40-amigos-abajo-%s", sfx); save(&c, n, 2);
+        m->s.bet_week[0] = 0;
+        app_debug_screen(13, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "41-amigos-apostar-%s", sfx); save(&c, n, 2);
+        app_debug_friends(false); m->s.token[0] = 0; m->s.my_name[0] = 0;
         m->s = keep_s; m->s.who = keep_who;
     }
     {   // the cat on a covered window with a bed and glasses

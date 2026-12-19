@@ -255,7 +255,7 @@ int plat_running_apps(AppRef *out, int cap) {
 
 // ---- asking the network -------------------------------------------------------------------
 // One thread per request; WinHTTP with a 20 second limit on each step.
-typedef struct { int id; bool used, done, file; char *url, *bearer; HttpResp r; } Req;
+typedef struct { int id; bool used, done, file; char *url, *bearer, *body; char method[8]; HttpResp r; } Req;
 static Req reqs[8];
 static CRITICAL_SECTION req_lock;
 static int next_req = 1;
@@ -278,7 +278,8 @@ static DWORD WINAPI http_thread(void *arg) {
     WinHttpSetTimeouts(s, 20000, 20000, 20000, 20000);
     c = WinHttpConnect(s, host, uc.nPort, 0);
     if (!c) goto out;
-    r = WinHttpOpenRequest(c, L"GET", path, 0, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+    wchar_t verb[8]; MultiByteToWideChar(CP_UTF8, 0, q->method[0] ? q->method : "GET", -1, verb, 8);
+    r = WinHttpOpenRequest(c, verb, path, 0, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                            uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0);
     if (!r) goto out;
     wchar_t hdr[1400];
@@ -289,7 +290,9 @@ static DWORD WINAPI http_thread(void *arg) {
         swprintf(hdr + used, 1400 - used, L"Authorization: Bearer %ls\r\n", b);
         free(b);
     }
-    if (!WinHttpSendRequest(r, hdr, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(r, 0)) goto out;
+    if (q->body) { size_t used = wcslen(hdr); swprintf(hdr + used, 1400 - used, L"Content-Type: application/json\r\n"); }
+    DWORD blen0 = q->body ? (DWORD)strlen(q->body) : 0;
+    if (!WinHttpSendRequest(r, hdr, (DWORD)-1L, q->body ? (void *)q->body : WINHTTP_NO_REQUEST_DATA, blen0, blen0, 0) || !WinHttpReceiveResponse(r, 0)) goto out;
     DWORD code = 0, sz = sizeof code;
     WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &sz, WINHTTP_NO_HEADER_INDEX);
     for (;;) {
@@ -315,25 +318,29 @@ out:
     LeaveCriticalSection(&req_lock);
     return 0;
 }
-static int http_start(const char *url, const char *bearer, bool file) {
+static int http_start2(const char *method, const char *url, const char *bearer, const char *body, bool file) {
     EnterCriticalSection(&req_lock);
     Req *q = 0;
     for (int i = 0; i < 8 && !q; i++) if (!reqs[i].used) q = &reqs[i];
-    if (q) { memset(q, 0, sizeof *q); q->used = true; q->file = file; q->id = next_req++; q->url = _strdup(url); q->bearer = bearer ? _strdup(bearer) : 0; }
+    if (q) {
+        memset(q, 0, sizeof *q); q->used = true; q->file = file; q->id = next_req++; q->url = _strdup(url); q->bearer = bearer ? _strdup(bearer) : 0;
+        q->body = body ? _strdup(body) : 0; snprintf(q->method, sizeof q->method, "%s", method ? method : "GET");
+    }
     LeaveCriticalSection(&req_lock);
     if (!q) return 0;
     HANDLE t = CreateThread(0, 0, http_thread, q, 0, 0);
-    if (!t) { EnterCriticalSection(&req_lock); free(q->url); free(q->bearer); q->used = false; LeaveCriticalSection(&req_lock); return 0; }
+    if (!t) { EnterCriticalSection(&req_lock); free(q->url); free(q->bearer); free(q->body); q->used = false; LeaveCriticalSection(&req_lock); return 0; }
     CloseHandle(t);
     return q->id;
 }
-int plat_http_get(const char *url, const char *bearer) { return http_start(url, bearer, false); }
-int plat_http_download(const char *url) { return http_start(url, 0, true); }
+int plat_http_get(const char *url, const char *bearer) { return http_start2("GET", url, bearer, 0, false); }
+int plat_http_download(const char *url) { return http_start2("GET", url, 0, 0, true); }
+int plat_http_send(const char *method, const char *url, const char *bearer, const char *body) { return http_start2(method, url, bearer, body, false); }
 bool plat_http_take(int id, HttpResp *out) {
     bool got = false;
     EnterCriticalSection(&req_lock);
     for (int i = 0; i < 8; i++) if (reqs[i].used && reqs[i].id == id && reqs[i].done) {
-        *out = reqs[i].r; free(reqs[i].url);
+        *out = reqs[i].r; free(reqs[i].url); free(reqs[i].body);
         if (reqs[i].bearer) { SecureZeroMemory(reqs[i].bearer, strlen(reqs[i].bearer)); free(reqs[i].bearer); }
         reqs[i].used = false; got = true;
     }
@@ -934,6 +941,10 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show_cmd) {
         if (!wcscmp(argv[i], L"--login")) hidden = true;
         if (!wcscmp(argv[i], L"--updated") && i + 1 < argc) { after_update((DWORD)wcstoul(argv[i + 1], 0, 10)); updated = true; hidden = true; }
         if (!wcscmp(argv[i], L"--show")) show_after = true;
+        if (!wcscmp(argv[i], L"--groups-selftest") && i + 1 < argc) {   // for the automatic build: the groups against server/dev.mjs
+            char base[512]; narrow(argv[i + 1], base, sizeof base);
+            return app_groups_selftest(base);
+        }
         if (!wcscmp(argv[i], L"--update-selftest") && i + 1 < argc) {   // for the automatic build: replace ourselves from a pretend GitHub
             char base[512]; narrow(argv[i + 1], base, sizeof base);
             return app_update_selftest(base);

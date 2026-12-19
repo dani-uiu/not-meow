@@ -17,6 +17,8 @@ int plat_http_get(const char *url, const char *bearer);
 typedef struct { int status; char *body; size_t len; } HttpResp;   // status 0: no answer. body malloc'd or null, 0-terminated
 // The same for a file (a new version): any kind of content, followed to where it really is.
 int plat_http_download(const char *url);
+// Sends JSON (POST, PUT or DELETE) and takes the answer like plat_http_get. body may be null.
+int plat_http_send(const char *method, const char *url, const char *bearer, const char *body);
 bool plat_http_take(int id, HttpResp *r);                      // true once it finished
 void plat_open_url(const char *url);
 void plat_choose_path(int purpose, bool folder);               // later calls app_chosen(purpose, path)
@@ -85,4 +87,5 @@ bool app_drag_ok(int x, int y);           // a press here moves the window (the 
 int app_selftest(const char *canvas_base_url);   // writes selftest.txt next to the save; returns failures
 // Asks a pretend GitHub for a new version and puts it in place of this program (for the CI).
 int app_update_selftest(const char *base_url);  // writes update-selftest.txt; returns failures
-void app_updated(void);                    // the old version just started us: say so (and leave updated.txt)
+void app_updated(void);
+int app_groups_selftest(const char *base_url);  // the groups against server/dev.mjs; writes groups-selftest.txt                    // the old version just started us: say so (and leave updated.txt)

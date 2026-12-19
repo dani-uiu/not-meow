@@ -12,6 +12,7 @@
 #include "bridge.h"
 #include "update.h"
 #include "shop.h"
+#include "groups.h"
 #include "vendor/qrcodegen.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -237,6 +238,127 @@ static void update_tick(uint32_t ms, i64 now) {
     }
 }
 
+// ---- groups of friends -----------------------------------------------------------------
+// One question to the groups server at a time. It is asked only when something
+// happens: the Friends screen opens, focus time grows, you bet or a week ends.
+static int my_acc(void);
+enum { GJ_NONE, GJ_REGISTER, GJ_CREATE, GJ_JOIN, GJ_VIEW, GJ_HOURS, GJ_PROFILE, GJ_BET, GJ_CLAIM, GJ_LEAVE };
+static int gq[12], ngq, gjob, ghttp;
+static char gbase[300];
+static GroupView gv; static bool gv_ok; static bool g_busy_view;
+static char g_msg[200]; static bool g_msg_bad;
+static char g_new_group[32], g_code_in[8];
+static int g_goal_h = 5, g_bet = 20;
+static char g_last_profile[200];
+static uint32_t g_hours_at, g_claim_at, g_profile_at;
+static void g_enqueue(int j) {
+    if (gjob == j) return;
+    for (int i = 0; i < ngq; i++) if (gq[i] == j) return;
+    if (ngq < 12) gq[ngq++] = j;
+}
+static void g_say(const char *s, bool bad) { str_copy(g_msg, s, sizeof g_msg); g_msg_bad = bad; }
+static void g_start(i64 now) {
+    if (gjob || !ngq) return;
+    gjob = gq[0]; memmove(gq, gq + 1, sizeof(int) * (size_t)--ngq);
+    char url[500], body[400]; char wk[10]; iso_week(now, wk);
+    const char *tok = M.s.token[0] ? M.s.token : 0;
+    if (gjob != GJ_REGISTER && !tok) { gjob = GJ_NONE; return; }
+    if (gjob >= GJ_VIEW && gjob != GJ_HOURS && gjob != GJ_PROFILE && !M.s.group_code[0]) { gjob = GJ_NONE; return; }
+    switch (gjob) {
+    case GJ_REGISTER: groups_profile(&M.s, my_acc(), body, sizeof body); snprintf(url, sizeof url, "%s/v1/members", gbase); ghttp = plat_http_send("POST", url, 0, body); break;
+    case GJ_CREATE: { char nm[80]; snprintf(nm, sizeof nm, "%s", g_new_group[0] ? g_new_group : T("Grupo", "Group"));
+        char e[100]; int k = 0; e[k++] = '"'; for (const char *c = nm; *c && k < 96; c++) { if (*c == '"' || *c == '\\') e[k++] = '\\'; e[k++] = *c; } e[k++] = '"'; e[k] = 0;
+        snprintf(body, sizeof body, "{\"name\":%s}", e); snprintf(url, sizeof url, "%s/v1/groups", gbase); ghttp = plat_http_send("POST", url, tok, body); break; }
+    case GJ_JOIN: snprintf(url, sizeof url, "%s/v1/groups/%s/join", gbase, g_code_in); ghttp = plat_http_send("POST", url, tok, "{}"); break;
+    case GJ_VIEW: snprintf(url, sizeof url, "%s/v1/groups/%s?week=%s", gbase, M.s.group_code, wk); ghttp = plat_http_get(url, tok); break;
+    case GJ_HOURS: focus_add(&M.s, 0, now);
+        snprintf(body, sizeof body, "{\"week\":\"%s\",\"minutes\":%d}", M.s.week, M.s.week_minutes);
+        snprintf(url, sizeof url, "%s/v1/hours", gbase); ghttp = plat_http_send("POST", url, tok, body); break;
+    case GJ_PROFILE: groups_profile(&M.s, my_acc(), body, sizeof body); str_copy(g_last_profile, body, sizeof g_last_profile);
+        snprintf(url, sizeof url, "%s/v1/members/me", gbase); ghttp = plat_http_send("PUT", url, tok, body); break;
+    case GJ_BET: snprintf(body, sizeof body, "{\"week\":\"%s\",\"goal\":%d,\"bet\":%d}", wk, g_goal_h * 60, g_bet);
+        snprintf(url, sizeof url, "%s/v1/groups/%s/bets", gbase, M.s.group_code); ghttp = plat_http_send("POST", url, tok, body); break;
+    case GJ_CLAIM: snprintf(body, sizeof body, "{\"week\":\"%s\"}", M.s.bet_week);
+        snprintf(url, sizeof url, "%s/v1/groups/%s/claim", gbase, M.s.group_code); ghttp = plat_http_send("POST", url, tok, body); break;
+    case GJ_LEAVE: snprintf(url, sizeof url, "%s/v1/groups/%s/leave", gbase, M.s.group_code); ghttp = plat_http_send("POST", url, tok, "{}"); break;
+    }
+    if (!ghttp) gjob = GJ_NONE;
+}
+static void g_finish(HttpResp *r, i64 now) {
+    char err[32]; groups_error(r->body, err, sizeof err);
+    int st = r->status; int job = gjob; gjob = GJ_NONE; ghttp = 0;
+    if (st == 0) {
+        if (job != GJ_HOURS && job != GJ_PROFILE && job != GJ_CLAIM) g_say(T("El servidor de grupos no respondió. ¿Hay internet?", "The groups server did not answer. Is the internet on?"), true);
+        ngq = 0; g_busy_view = false; free(r->body); return;
+    }
+    if (st == 401 && job != GJ_REGISTER) {               // the server forgot us: start again
+        M.s.token[0] = 0; changed(); ngq = 0;
+        g_say(T("El servidor ya no te reconoce. Vuelve a crear o unirte a un grupo.", "The server no longer knows you. Make or join a group again."), true);
+        M.s.group_code[0] = 0; gv_ok = false; free(r->body); return;
+    }
+    switch (job) {
+    case GJ_REGISTER:
+        if (st == 201 && groups_read_token(r->body, M.s.token, sizeof M.s.token)) changed();
+        else { g_say(T("No se pudo crear tu cuenta de grupos. Revisa tu nombre.", "Could not make your groups account. Check your name."), true); ngq = 0; }
+        break;
+    case GJ_CREATE: case GJ_JOIN:
+        if ((st == 200 || st == 201) && groups_read_group(r->body, M.s.group_code, M.s.group_name, sizeof M.s.group_name)) {
+            changed(); g_msg[0] = 0; g_enqueue(GJ_HOURS); g_enqueue(GJ_VIEW);
+        } else if (!strcmp(err, "full")) g_say(T("Ese grupo ya está lleno (20 personas).", "That group is full (20 people)."), true);
+        else if (!strcmp(err, "group")) g_say(T("No hay ningún grupo con ese código. Revisa las letras.", "There is no group with that code. Check the letters."), true);
+        else g_say(T("El servidor de grupos respondió algo raro. Prueba otra vez en un rato.", "The groups server answered something odd. Try again in a while."), true);
+        break;
+    case GJ_VIEW:
+        g_busy_view = false;
+        if (st == 200 && groups_read_view(r->body, &gv)) { gv_ok = true; if (gv.name[0] && strcmp(gv.name, M.s.group_name)) { str_copy(M.s.group_name, gv.name, sizeof M.s.group_name); changed(); } }
+        else if (st == 403 || st == 404) { M.s.group_code[0] = 0; gv_ok = false; changed(); g_say(T("Ya no estás en ese grupo.", "You are no longer in that group."), true); }
+        break;
+    case GJ_HOURS: if (st == 200) { M.s.week_sent = M.s.week_minutes; changed(); } break;
+    case GJ_PROFILE: break;
+    case GJ_BET:
+        if (st == 201) {
+            char wk[10]; iso_week(now, wk);
+            M.s.coins -= g_bet; if (M.s.coins < 0) M.s.coins = 0;
+            str_copy(M.s.bet_week, wk, sizeof M.s.bet_week); M.s.bet = g_bet; M.s.bet_goal = g_goal_h * 60; changed();
+            g_say(T("Listo, tu apuesta ya está. Se reparte el lunes.", "Done, your bet is in. It is shared out on Monday."), false);
+            g_enqueue(GJ_VIEW);
+        } else if (!strcmp(err, "already")) g_say(T("Ya apostaste esta semana.", "You already bet this week."), true);
+        else g_say(T("No se pudo apostar. Prueba otra vez en un rato.", "Could not place the bet. Try again in a while."), true);
+        break;
+    case GJ_CLAIM: {
+        Claim c;
+        if (st == 200 && groups_read_claim(r->body, &c)) {
+            char b[200];
+            if (c.payout > 0) { M.s.coins += c.payout; snprintf(b, sizeof b, T("Cumpliste tu reto: te tocan %d croquetas.", "You met your goal: %d croquetas for you."), c.payout); say(b); }
+            else if (c.had_bet && !c.already) { snprintf(b, sizeof b, T("Esta vez no llegaste a tu meta; las %d croquetas se las llevan los demás.", "You did not reach your goal this time; your %d croquetas go to the others."), c.bet); say(b); }
+            M.s.bet_week[0] = 0; M.s.bet = M.s.bet_goal = 0; changed();
+        }                                                   // 400 "open": the week has not closed for the server yet
+        break;
+    }
+    case GJ_LEAVE:
+        if (st == 200) { M.s.group_code[0] = M.s.group_name[0] = 0; M.s.bet_week[0] = 0; gv_ok = false; changed(); g_msg[0] = 0; }
+        break;
+    }
+    free(r->body);
+}
+static void groups_tick(uint32_t ms, i64 now) {
+    if (gjob) { HttpResp r; if (plat_http_take(ghttp, &r)) g_finish(&r, now); }
+    if (M.s.token[0]) {
+        focus_add(&M.s, 0, now);
+        if (M.s.week_minutes > M.s.week_sent && ms - g_hours_at > 10 * 60000) { g_hours_at = ms; g_enqueue(GJ_HOURS); }
+        if (M.s.group_code[0] && M.s.bet_week[0] && ms - g_claim_at > 30 * 60000) {
+            char wk[10]; iso_week(now, wk); g_claim_at = ms;
+            if (strcmp(M.s.bet_week, wk)) g_enqueue(GJ_CLAIM);
+        }
+        if (ms - g_profile_at > 30 * 60000) {
+            g_profile_at = ms;
+            char p[200]; groups_profile(&M.s, my_acc(), p, sizeof p);
+            if (strcmp(p, g_last_profile)) g_enqueue(GJ_PROFILE);
+        }
+    }
+    g_start(now);
+}
+
 // ---- checks of your own files ----------------------------------------------------------
 static bool check_local(Task *t, i64 now) {
     if (t->state != ST_PENDING || !t->path[0]) return false;
@@ -317,7 +439,7 @@ bool app_blocks(const char *id) {
 }
 
 static int screen;
-enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA, S_WELCOME, S_PLAN, S_BLOCK, S_SHOP };
+enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA, S_WELCOME, S_PLAN, S_BLOCK, S_SHOP, S_FRIENDS };
 static void go(int s);
 static int open_task;
 void app_poked(void) { if (screen != S_TASK && screen != S_NEW && screen != S_EXIT) go(S_HOME); plat_show_main(); }
@@ -408,6 +530,7 @@ static void go(int s) {
     if (s == S_EXIT) exit_since = plat_ticks();
     if (s == S_TASK) code_in[0] = 0;
     if (s == S_SETTINGS) apps_back = S_SETTINGS;
+    if (s == S_FRIENDS && M.s.token[0] && M.s.group_code[0]) { g_enqueue(GJ_HOURS); g_enqueue(GJ_VIEW); g_busy_view = !gv_ok; }
 }
 
 static const SprSet *icon_for(const Task *t) {
@@ -796,6 +919,14 @@ static void home(i64 now) {
     if (up_strip_shown()) { paper(c, top + list_h, APP_H - 34 - top - list_h); update_strip(APP_H - 34 - 24, block); }
     footer();
     if (button(8, APP_H - 27, 120, 20, T("+ Nueva tarea", "+ New task"), B_MAIN)) go(S_NEW);
+    {   // friends: with its word when there is room, only the heart when the emergency exit is there
+        const char *fl = T("Amigos", "Friends");
+        int fw = block ? 22 : text_w(fl) + 30;
+        if (button(134, APP_H - 27, fw, 20, "", B_PLAIN)) go(S_FRIENDS);
+        const SprSet *h = spr_icon(IC_CORAZON);
+        spr_draw(ui.c, h, 0, 134 + (block ? (22 - h->w) / 2 : 8), APP_H - 17 - h->h / 2, false);
+        if (!block) text(ui.c, fl, 134 + 12 + h->w, APP_H - 21, INK);
+    }
     if (block && link_text(APP_W - 10 - text_w(T("Salida de emergencia", "Emergency exit")), APP_H - 20, T("Salida de emergencia", "Emergency exit"))) { exit_then_quit = false; go(S_EXIT); }
 }
 
@@ -1570,6 +1701,105 @@ static void window_buttons(void) {
     ui.scroll = ks;
 }
 
+// ---- friends -----------------------------------------------------------------------------
+static void fmt_minutes(int m, char *out, int cap) {
+    if (m < 60) snprintf(out, (size_t)cap, "%d min", m);
+    else if (m % 60) snprintf(out, (size_t)cap, "%d h %d min", m / 60, m % 60);
+    else snprintf(out, (size_t)cap, "%d h", m / 60);
+}
+static void friends_screen(i64 now) {
+    if (over_area(0, 32, APP_W, APP_H - 32)) ui.scroll -= ui.in->wheel;
+    if (ui.scroll > content_h - APP_H + 20) ui.scroll = content_h - APP_H + 20;
+    if (ui.scroll < 0) ui.scroll = 0;
+    Canvas *c = ui.c; char b[300], t1[64], t2[64];
+    int y = 42;
+    bool busy = gjob != GJ_NONE || ngq;
+    if (!M.s.group_code[0]) {
+        y += wrap(12, y, APP_W - 24, T("Haz un grupo con tus amigos: cada quien ve cuánto se enfocó cada uno esta semana, y pueden apostar croquetas a sus metas.", "Make a group with your friends: everyone sees how much each one focused this week, and you can bet croquetas on your goals."), INK, 4) + 8;
+        label(12, y, T("Tu nombre (lo ven tus amigos)", "Your name (your friends see it)"), MUTED); y += 12;
+        field(80, 12, y, APP_W - 24, M.s.my_name, 25, T("Como te dicen", "What they call you"), false); y += 24;
+        label(12, y, T("Nombre del grupo", "Group name"), MUTED); y += 12;
+        field(81, 12, y, APP_W - 24, g_new_group, 25, T("Ingeniería, el salón, los de siempre", "Class, the team, the usual ones"), false); y += 22;
+        if (button(12, y, 110, 18, T("Crear grupo", "Make a group"), B_MAIN) && !busy) {
+            if (!M.s.my_name[0]) g_say(T("Primero escribe tu nombre.", "First write your name."), true);
+            else { g_msg[0] = 0; if (!M.s.token[0]) g_enqueue(GJ_REGISTER); g_enqueue(GJ_CREATE); }
+        }
+        y += 28; hline(c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+        label(12, y, T("¿Te pasaron un código?", "Did someone give you a code?"), MUTED); y += 12;
+        field(82, 12, y, 90, g_code_in, 7, "ABCDEF", false);
+        for (char *k = g_code_in; *k; k++) if (*k >= 'a' && *k <= 'z') *k -= 32;
+        if (button(110, y, 70, 16, T("Unirme", "Join"), B_PLAIN) && !busy) {
+            if (!M.s.my_name[0]) g_say(T("Primero escribe tu nombre.", "First write your name."), true);
+            else if (strlen(g_code_in) != 6) g_say(T("El código tiene 6 letras.", "The code has 6 letters."), true);
+            else { g_msg[0] = 0; if (!M.s.token[0]) g_enqueue(GJ_REGISTER); g_enqueue(GJ_JOIN); }
+        }
+        y += 26;
+        if (busy) { y += wrap(12, y, APP_W - 24, T("Hablando con el servidor de grupos...", "Talking to the groups server..."), MUTED, 2) + 4; }
+        else if (g_msg[0]) y += wrap(12, y, APP_W - 24, g_msg, g_msg_bad ? ACCENT : GOOD, 3) + 4;
+        y += wrap(12, y, APP_W - 24, T("Tus amigos ven tu nombre, tu gato, tu racha y tus minutos de enfoque. Nunca tus tareas ni tus apps.", "Your friends see your name, your cat, your streak and your focus minutes. Never your tasks or your apps."), MUTED, 3) + 4;
+    } else {
+        text(c, M.s.group_name[0] ? M.s.group_name : T("Tu grupo", "Your group"), 12, y - ui.scroll, INK);
+        snprintf(b, sizeof b, T("Código: %s", "Code: %s"), M.s.group_code);
+        text(c, b, APP_W - 12 - text_w(b), y - ui.scroll, ACCENT); y += 12;
+        y += wrap(12, y, APP_W - 24, T("Pasa el código a tus amigos para que se unan.", "Give the code to your friends so they can join."), MUTED, 2) + 6;
+        // your goal for the week
+        char wk[10]; iso_week(now, wk);
+        int mine = focus_this_week(&M.s, now);
+        box(c, 8, y - ui.scroll, APP_W - 16, 58, CREAM, INK);
+        if (M.s.bet_week[0] && !strcmp(M.s.bet_week, wk)) {
+            fmt_minutes(M.s.bet_goal, t1, sizeof t1); fmt_minutes(mine, t2, sizeof t2);
+            snprintf(b, sizeof b, T("Tu reto: %s esta semana, con %d croquetas.", "Your goal: %s this week, with %d croquetas."), t1, M.s.bet);
+            text(c, b, 16, y + 7 - ui.scroll, INK);
+            int bw = APP_W - 34, fill = M.s.bet_goal ? bw * (mine > M.s.bet_goal ? M.s.bet_goal : mine) / M.s.bet_goal : 0;
+            box(c, 16, y + 21 - ui.scroll, bw + 2, 8, PAPER, INK); rect(c, 17, y + 22 - ui.scroll, fill, 6, mine >= M.s.bet_goal ? GOOD : ACCENT);
+            snprintf(b, sizeof b, T("Llevas %s. El lunes se reparte.", "You have %s. It is shared out on Monday."), t2);
+            text(c, b, 16, y + 36 - ui.scroll, MUTED);
+        } else {
+            text(c, T("Reto de esta semana", "This week's goal"), 16, y + 6 - ui.scroll, INK);
+            snprintf(t1, sizeof t1, T("%d h", "%d h"), g_goal_h);
+            text(c, T("Meta", "Goal"), 16, y + 22 - ui.scroll, MUTED);
+            stepper(48, y + 18, 70, t1, &g_goal_h, 1, 40, 1);
+            snprintf(t2, sizeof t2, "%d", g_bet);
+            text(c, T("Apuesta", "Bet"), 128, y + 22 - ui.scroll, MUTED);
+            stepper(170, y + 18, 60, t2, &g_bet, 10, 100, 10);
+            croqueta(234, y + 24);
+            if (button(16, y + 37, 80, 16, T("Apostar", "Bet"), M.s.coins >= g_bet ? B_MAIN : B_PLAIN) && !busy) {
+                if (M.s.coins < g_bet) { snprintf(b, sizeof b, T("Te faltan %d croquetas.", "You need %d more croquetas."), g_bet - M.s.coins); g_say(b, true); }
+                else g_enqueue(GJ_BET);
+            }
+            text(c, T("Quien cumple se lleva lo de quien no.", "Who makes it takes what the others lost."), 102, y + 41 - ui.scroll, MUTED);
+        }
+        y += 64;
+        if (g_msg[0]) y += wrap(12, y, APP_W - 24, g_msg, g_msg_bad ? ACCENT : GOOD, 3) + 4;
+        label(12, y, T("Esta semana", "This week"), MUTED); y += 12;
+        if (!gv_ok) { y += wrap(12, y, APP_W - 24, busy || g_busy_view ? T("Preguntando cómo van...", "Asking how everyone is doing...") : T("No se pudo leer el grupo.", "Could not read the group."), MUTED, 2) + 4; }
+        for (int i = 0; gv_ok && i < gv.n; i++) {
+            Friend *f = &gv.f[i];
+            int ry = y - ui.scroll;
+            box(c, 8, ry, APP_W - 16, 46, f->me ? VANILLA : CREAM, f->me ? INK : SHADOW);
+            const SprSet *cs = spr_sit(f->who, f->minutes ? EMO_CONTENTO : EMO_NEUTRAL);
+            spr_draw_dressed(c, cs, 0, 12, ry + 44 - cs->h, false, f->who == WHO_LUNA ? -1 : f->acc, true);
+            snprintf(b, sizeof b, "%d. %s%s", i + 1, f->name, f->me ? T(" (tú)", " (you)") : "");
+            text(c, b, 52, ry + 6, INK);
+            fmt_minutes(f->minutes, t1, sizeof t1);
+            if (f->streak) snprintf(b, sizeof b, T("%s de enfoque · racha de %d", "%s of focus · %d-day streak"), t1, f->streak);
+            else snprintf(b, sizeof b, T("%s de enfoque", "%s of focus"), t1);
+            text(c, b, 52, ry + 18, MUTED);
+            if (f->bet && f->goal) {
+                int bw = APP_W - 70, fill = bw * (f->minutes > f->goal ? f->goal : f->minutes) / f->goal;
+                box(c, 52, ry + 31, bw + 2, 6, PAPER, SHADOW); rect(c, 53, ry + 32, fill, 4, f->minutes >= f->goal ? GOOD : ACCENT);
+            }
+            y += 50;
+        }
+        y += 6;
+        if (link_text(12, y, T("Actualizar", "Refresh")) && !busy) { g_enqueue(GJ_HOURS); g_enqueue(GJ_VIEW); }
+        if (link_text(APP_W - 12 - text_w(T("Salir del grupo", "Leave the group")), y, T("Salir del grupo", "Leave the group")) && !busy) g_enqueue(GJ_LEAVE);
+        y += 20;
+    }
+    content_h = y;
+    int sc = ui.scroll; ui.scroll = 0; paper(c, 0, 38); title_bar(T("Amigos", "Friends")); ui.scroll = sc;
+}
+
 // ---- the shop ---------------------------------------------------------------------------
 static void shop_row(int it, int y, i64 now) {
     (void)now;
@@ -1678,6 +1908,7 @@ bool app_frame(Canvas *c, const Input *in) {
     case S_PLAN: plan_screen(now); break;
     case S_BLOCK: block_screen(now); break;
     case S_SHOP: shop_screen(now); break;
+    case S_FRIENDS: friends_screen(now); break;
     }
     (void)sc;
     if (msg[0] && (int32_t)(msg_until - plat_ticks()) > 0) {
@@ -1766,6 +1997,8 @@ void app_init(void) {
     if (!txt) { plat_autostart(M.s.autostart); changed(); }
     if (canvas_ready()) { enqueue(JOB_SELF, 0); }
     last_planner = plat_ticks(); boot_ms = plat_ticks();
+    const char *gb = getenv("NOTMEOW_GROUPS");
+    str_copy(gbase, gb && gb[0] ? gb : GROUPS_API, sizeof gbase);
     plat_bridge_register();
     go(S_HOME);
     if (!txt && !(d && d[0] == '1')) { wel = 0; go(S_WELCOME); }      // first time: the short guide
@@ -1812,6 +2045,7 @@ void app_tick(void) {
     if (dirty && ms - dirty_at > 800) app_save_now();
     bridge_tick(ms, now);
     update_tick(ms, now);
+    groups_tick(ms, now);
 }
 
 // ---- self tests: run by the CI against a pretend Canvas, through the real network code ----------
@@ -1895,12 +2129,62 @@ int app_update_selftest(const char *base) {
     free(r.body); fclose(f);
     return put ? 0 : 4;
 }
+// The groups through the real network code, against server/dev.mjs (for the CI).
+static void g_run(int job) {
+    g_enqueue(job);
+    uint32_t t0 = plat_ticks();
+    while ((gjob || ngq) && plat_ticks() - t0 < 30000) { groups_tick(plat_ticks(), plat_now()); plat_sleep(20); }
+}
+int app_groups_selftest(const char *base) {
+    char p[700]; snprintf(p, sizeof p, "%s/groups-selftest.txt", plat_data_dir());
+    FILE *f = fopen(p, "w"); if (!f) return 99;
+    int fails = 0;
+    #define G_CHECK(c, what) do { bool ok_ = (c); fprintf(f, "%s %s\n", ok_ ? "ok  " : "FAIL", what); fails += !ok_; } while (0)
+    model_defaults(&M); str_copy(gbase, base, sizeof gbase);
+    str_copy(M.s.my_name, "Daniel \"Dani\"", sizeof M.s.my_name); M.s.who = WHO_TRIKI; M.s.streak = 4;
+    str_copy(g_new_group, "Ingeniería", sizeof g_new_group);
+    g_run(GJ_REGISTER); G_CHECK(strchr(M.s.token, '.') != 0, "register");
+    g_run(GJ_CREATE); G_CHECK(strlen(M.s.group_code) == 6 && !strcmp(M.s.group_name, "Ingeniería"), "create group");
+    focus_add(&M.s, 120, plat_now());
+    g_run(GJ_HOURS); G_CHECK(M.s.week_sent == 120, "send hours");
+    M.s.coins = 50; g_goal_h = 1; g_bet = 30;
+    g_run(GJ_BET); G_CHECK(M.s.coins == 20 && M.s.bet_week[0] && M.s.bet == 30, "bet");
+    g_run(GJ_BET); G_CHECK(M.s.coins == 20 && g_msg_bad, "bet only once");
+    g_run(GJ_VIEW); G_CHECK(gv_ok && gv.n == 1 && gv.f[0].me && gv.f[0].minutes == 120 && gv.f[0].bet == 30 && gv.f[0].who == WHO_TRIKI && !strcmp(gv.f[0].name, "Daniel \"Dani\""), "view");
+    M.s.who = WHO_FELIX; g_run(GJ_PROFILE); g_run(GJ_VIEW); G_CHECK(gv_ok && gv.f[0].who == WHO_FELIX, "profile");
+    char url[400]; snprintf(url, sizeof url, "%s/test/clock", base);              // a week later
+    int id = plat_http_send("POST", url, 0, "{\"days\":7}"); HttpResp r; uint32_t t0 = plat_ticks();
+    while (id && !plat_http_take(id, &r) && plat_ticks() - t0 < 20000) plat_sleep(20);
+    if (id) free(r.body);
+    g_run(GJ_CLAIM); G_CHECK(M.s.coins == 50 && !M.s.bet_week[0], "collect the week");
+    g_run(GJ_LEAVE); G_CHECK(!M.s.group_code[0], "leave");
+    str_copy(g_code_in, "ZZZZZZ", sizeof g_code_in);
+    g_run(GJ_JOIN); G_CHECK(!M.s.group_code[0] && g_msg_bad, "a code that does not exist");
+    fprintf(f, "%d failed\n", fails);
+    fclose(f);
+    return fails;
+    #undef G_CHECK
+}
 void app_updated(void) {
     char p[700]; snprintf(p, sizeof p, "%s/updated.txt", plat_data_dir());
     char t[64]; int n = snprintf(t, sizeof t, "%s\n", NM_VERSION);
     plat_write_file(p, t, (size_t)n);
     char b[160]; snprintf(b, sizeof b, T("Not Meow se actualizó a la %s.", "Not Meow was updated to %s."), NM_VERSION);
     say(b);
+}
+// For the pictures: a group with some friends in it.
+void app_debug_friends(bool in_group) {
+    if (!in_group) { M.s.group_code[0] = 0; gv_ok = false; return; }
+    str_copy(M.s.token, "0123456789abcdef.0123456789abcdef0123456789abcdef", sizeof M.s.token);
+    str_copy(M.s.group_code, "KTRMWQ", sizeof M.s.group_code); str_copy(M.s.group_name, "Ingeniería · 3er semestre", sizeof M.s.group_name);
+    memset(&gv, 0, sizeof gv); gv_ok = true; gv.n = 5;
+    Friend f[] = { { "Valeska", WHO_PULGA, ACC_MONO, 12, 410, 360, 40, false }, { "Dani", WHO_MISIFUS, ACC_LENTES, 3, 275, 300, 30, true },
+                   { "Mateo", WHO_PANPAN, ACC_CORONA, 104, 190, 0, 0, false }, { "Karen", WHO_HIGGS, ACC_BUFANDA, 0, 95, 240, 20, false },
+                   { "Naoto", WHO_FELIX, -1, 1, 0, 0, 0, false } };
+    memcpy(gv.f, f, sizeof f);
+    char wk[10]; iso_week(plat_now(), wk);
+    str_copy(M.s.bet_week, wk, sizeof M.s.bet_week); M.s.bet = 30; M.s.bet_goal = 300;
+    str_copy(M.s.week, wk, sizeof M.s.week); M.s.week_minutes = 275;
 }
 // For the pictures: a new version found, in a given state.
 void app_debug_update(const char *version, int state, bool now_pressed) {

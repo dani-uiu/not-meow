@@ -22,6 +22,11 @@ int coins_add(Settings *s, int n, i64 now);
 // Returns the croquetas it just gave (0 most of the time).
 int coins_turns(Model *m, i64 now);
 
+// The week's focus minutes, for the groups. A new week starts from 0.
+void iso_week(i64 now, char out[10]);                // local time, like 2027-W02
+void focus_add(Settings *s, int minutes, i64 now);
+int focus_this_week(const Settings *s, i64 now);
+
 bool item_owned(const Settings *s, int it);          // bought, or its streak was reached
 enum { BUY_OK, BUY_SHORT, BUY_STREAK, BUY_HAVE };
 int shop_buy(Settings *s, int it);

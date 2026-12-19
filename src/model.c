@@ -274,6 +274,7 @@ void task_finish(Model *m, Task *t, int how, i64 now) {
     t->state = ST_DONE; t->how = how; t->done_at = now;
     m->s.day_good = true;
     coins_add(&m->s, coins_for(t), now);
+    if (t->kind == KIND_TIME) focus_add(&m->s, t->minutes, now);
 }
 void task_give_up(Model *m, Task *t, i64 now) {
     if (t->state != ST_PENDING) return;
@@ -376,7 +377,10 @@ char *model_write(const Model *m) {
     kv_i(&b, "view_ahead", s->view_ahead); kv_i(&b, "view_back", s->view_back); kv_i(&b, "view_hide_done", s->view_hide_done);
     kv_i(&b, "update_ask", s->update_ask); kv_i(&b, "update_checked", s->update_checked);
     kv_i(&b, "coins", s->coins); kv_i(&b, "coins_today", s->coins_today); kv_i(&b, "coins_day", s->coins_day);
-    kv_i(&b, "owned", s->owned); kv_i(&b, "wear", s->wear); kv_i(&b, "bed", s->bed); kv_i(&b, "turn_until", s->turn_until);
+    kv_i(&b, "owned", s->owned); kv_i(&b, "wear", s->wear); kv_i(&b, "bed", s->bed); kv_i(&b, "turn_until", s->turn_until); kv_i(&b, "turn_work", s->turn_work);
+    kv_s(&b, "my_name", s->my_name); kv_s(&b, "token", s->token); kv_s(&b, "group_code", s->group_code); kv_s(&b, "group_name", s->group_name);
+    kv_s(&b, "week", s->week); kv_i(&b, "week_minutes", s->week_minutes); kv_i(&b, "week_sent", s->week_sent);
+    kv_s(&b, "bet_week", s->bet_week); kv_i(&b, "bet", s->bet); kv_i(&b, "bet_goal", s->bet_goal);
     for (int i = 0; i < s->apps; i++) { put_s(&b, "[app]\n"); kv_s(&b, "id", s->app[i].id); kv_s(&b, "name", s->app[i].name); }
     for (int i = 0; i < s->blocks; i++) {
         const Block *k = &s->block[i];
@@ -457,7 +461,10 @@ void model_read(Model *m, const char *text) {
             I("view_ahead", s->view_ahead); I("view_back", s->view_back); I("view_hide_done", s->view_hide_done);
             I("update_ask", s->update_ask); I("update_checked", s->update_checked);
             I("coins", s->coins); I("coins_today", s->coins_today); I("coins_day", s->coins_day);
-            I("owned", s->owned); I("wear", s->wear); I("bed", s->bed); I("turn_until", s->turn_until);
+            I("owned", s->owned); I("wear", s->wear); I("bed", s->bed); I("turn_until", s->turn_until); I("turn_work", s->turn_work);
+            S("my_name", s->my_name); S("token", s->token); S("group_code", s->group_code); S("group_name", s->group_name);
+            S("week", s->week); I("week_minutes", s->week_minutes); I("week_sent", s->week_sent);
+            S("bet_week", s->bet_week); I("bet", s->bet); I("bet_goal", s->bet_goal);
         } else if (sec == SEC_APP && a) {
             if (0) {} S("id", a->id); S("name", a->name);
         } else if (sec == SEC_BLOCK && bk) {

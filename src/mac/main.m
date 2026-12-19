@@ -157,7 +157,7 @@ bool plat_app_from_path(const char *path, AppRef *out) {
 static NSMutableDictionary<NSNumber *, NSArray *> *answers;
 static NSURLSession *session;
 static int next_req = 1;
-static int http_start(const char *url, const char *bearer, bool file) {
+static int http_start(const char *method, const char *url, const char *bearer, const char *body, bool file) {
     NSURL *u = [NSURL URLWithString:@(url)];
     if (!u) return 0;
     if (!session) {
@@ -170,6 +170,8 @@ static int http_start(const char *url, const char *bearer, bool file) {
     NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:u];
     [r setValue:file ? @"application/octet-stream" : @"application/json" forHTTPHeaderField:@"Accept"];
     [r setValue:@"NotMeow/" NM_VERSION forHTTPHeaderField:@"User-Agent"];
+    if (method) r.HTTPMethod = @(method);
+    if (body) { [r setValue:@"application/json" forHTTPHeaderField:@"Content-Type"]; r.HTTPBody = [NSData dataWithBytes:body length:strlen(body)]; }
     if (bearer && bearer[0]) [r setValue:[NSString stringWithFormat:@"Bearer %s", bearer] forHTTPHeaderField:@"Authorization"];
     int id;
     @synchronized (answers) { id = next_req++; }
@@ -181,8 +183,9 @@ static int http_start(const char *url, const char *bearer, bool file) {
     [t resume];
     return id;
 }
-int plat_http_get(const char *url, const char *bearer) { return http_start(url, bearer, false); }
-int plat_http_download(const char *url) { return http_start(url, 0, true); }
+int plat_http_get(const char *url, const char *bearer) { return http_start("GET", url, bearer, 0, false); }
+int plat_http_download(const char *url) { return http_start("GET", url, 0, 0, true); }
+int plat_http_send(const char *method, const char *url, const char *bearer, const char *body) { return http_start(method, url, bearer, body, false); }
 bool plat_http_take(int id, HttpResp *out) {
     NSArray *a;
     @synchronized (answers) { a = answers[@(id)]; if (a) [answers removeObjectForKey:@(id)]; }
@@ -766,6 +769,9 @@ int main(int argc, const char **argv) {
     }
     for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--selftest")) {   // for the automatic build: talk to a pretend Canvas
         @autoreleasepool { return app_selftest(argv[i + 1]); }
+    }
+    for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--groups-selftest")) {   // for the automatic build: the groups
+        @autoreleasepool { return app_groups_selftest(argv[i + 1]); }
     }
     for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--update-selftest")) {   // for the automatic build: replace ourselves
         @autoreleasepool { return app_update_selftest(argv[i + 1]); }

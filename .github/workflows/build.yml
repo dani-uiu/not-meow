@@ -14,6 +14,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit checks (three time zones)
         run: make test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The groups server, and the app against it
+        run: make groups
       - name: Canvas self test over real HTTP
         run: make selftest
 
@@ -92,6 +97,20 @@ jobs:
           Get-Content "$env:NOTMEOW_DIR\selftest.txt"
           Stop-Process $srv -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "self test failed: $($p.ExitCode)" }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The groups through WinHTTP, against the server on this machine
+        shell: pwsh
+        run: |
+          $env:NOTMEOW_DIR = "$PWD\ci-groups"
+          $srv = Start-Process node -ArgumentList "server/dev.mjs","8789" -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          $p = Start-Process .\NotMeow.exe -ArgumentList "--groups-selftest","http://127.0.0.1:8789" -PassThru
+          if (-not $p.WaitForExit(90000)) { throw "the groups self test did not finish" }
+          Get-Content "$env:NOTMEOW_DIR\groups-selftest.txt"
+          Stop-Process $srv -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "groups self test failed: $($p.ExitCode)" }
       - name: A new version replaces the app and starts it
         shell: pwsh
         run: |
@@ -204,6 +223,14 @@ jobs:
           NOTMEOW_DIR=$PWD/ci-self "build/Not Meow.app/Contents/MacOS/NotMeow" --selftest http://127.0.0.1:8765; S=$?
           cat ci-self/selftest.txt
           kill $SRV
+          exit $S
+      - name: The groups through NSURLSession, against the server on this machine
+        run: |
+          node server/dev.mjs 8789 & SRV=$!
+          for i in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:8789/v1 && break; sleep 0.5; done
+          S=0; NOTMEOW_DIR=$PWD/ci-groups "build/Not Meow.app/Contents/MacOS/NotMeow" --groups-selftest http://127.0.0.1:8789 || S=$?
+          cat ci-groups/groups-selftest.txt || true
+          kill $SRV || true
           exit $S
       - name: A new version replaces the app and starts it
         run: |

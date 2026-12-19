@@ -1,0 +1,10 @@
+# The small server for Not Meow's groups: a Cloudflare Worker with a D1 database.
+# See server/README.md. database_id comes from: npx wrangler d1 create notmeow-grupos
+name = "notmeow-grupos"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "notmeow-grupos"
+database_id = "PON-AQUI-EL-ID"

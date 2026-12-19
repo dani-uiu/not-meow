@@ -83,6 +83,16 @@ typedef struct {
     unsigned owned;            // shop items bought, one bit each (shop.h)
     int wear, bed;             // what the cat wears and sleeps on: item + 1, 0 nothing
     i64 turn_until;            // the work turn the cat is in ends then (for its croquetas); 0: none
+    int turn_work;             // that turn's minutes, for the week's focus time
+    // groups (groups.h): your account on the groups server and your group
+    char my_name[32];          // what your friends see
+    char token[72];            // "<id>.<secret>" from the server; "" until you join or make a group
+    char group_code[8], group_name[32];
+    char week[10];             // the ISO week the focus minutes are for, like 2027-W02
+    int week_minutes;          // focus this week: timers that ran out and work turns that ended
+    int week_sent;             // what the server already has
+    char bet_week[10];         // the week of a bet still to collect ("" none)
+    int bet, bet_goal;         // croquetas put in, minutes promised
 } Settings;
 
 #define TASKS_MAX 200

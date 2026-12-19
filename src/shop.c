@@ -1,4 +1,6 @@
 #include "shop.h"
+#include <stdio.h>
+#include <string.h>
 
 static const Item items[IT_N] = {
     [ACC_MONO] = { "Moño", "Bow", 60, 0 },
@@ -36,10 +38,30 @@ int coins_add(Settings *s, int n, i64 now) {
 }
 int coins_turns(Model *m, i64 now) {
     const Block *b = now >= m->s.pause_until ? block_working(m, now) : 0;
-    if (b) { i64 u = 0; if (block_phase(b, now, &u) == PH_WORK) m->s.turn_until = u; return 0; }
-    if (m->s.turn_until && now >= m->s.turn_until) { m->s.turn_until = 0; return coins_add(&m->s, COINS_TURN, now); }
+    if (b) { i64 u = 0; if (block_phase(b, now, &u) == PH_WORK) { m->s.turn_until = u; m->s.turn_work = b->work; } return 0; }
+    if (m->s.turn_until && now >= m->s.turn_until) {
+        focus_add(&m->s, m->s.turn_work, m->s.turn_until);
+        m->s.turn_until = 0;
+        return coins_add(&m->s, COINS_TURN, now);
+    }
     return 0;
 }
+
+void iso_week(i64 now, char out[10]) {
+    When w = when_of(now);
+    int wd = (w.wday + 6) % 7;                               // Monday 0
+    When th = when_of(time_of(w.y, w.mo, w.d, 12, 0, 0) + (i64)(3 - wd) * 86400);   // that week's Thursday
+    i64 jan1 = time_of(th.y, 1, 1, 12, 0, 0), thu = time_of(th.y, th.mo, th.d, 12, 0, 0);
+    int yday = (int)((thu - jan1 + 43200) / 86400);
+    int wn = yday / 7 + 1, yr = th.y % 10000;
+    snprintf(out, 10, "%04d-W%02d", yr < 0 ? 0 : yr, wn < 1 ? 1 : wn > 53 ? 53 : wn);
+}
+void focus_add(Settings *s, int minutes, i64 now) {
+    char wk[10]; iso_week(now, wk);
+    if (strcmp(s->week, wk)) { str_copy(s->week, wk, sizeof s->week); s->week_minutes = 0; s->week_sent = 0; }
+    if (minutes > 0) s->week_minutes += minutes;
+}
+int focus_this_week(const Settings *s, i64 now) { char wk[10]; iso_week(now, wk); return strcmp(s->week, wk) ? 0 : s->week_minutes; }
 
 bool item_owned(const Settings *s, int it) {
     const Item *i = shop_item(it);

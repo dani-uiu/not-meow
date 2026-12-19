@@ -571,6 +571,18 @@ static void test_shop(void) {
     CHECK(coins_turns(&w, at(2027, 1, 13, 17, 5)) == 0 && w.s.turn_until);
     emergency_exit(&w, at(2027, 1, 13, 17, 10));
     CHECK(coins_turns(&w, at(2027, 1, 13, 17, 55)) == 0 && w.s.coins == COINS_TURN);
+    CHECK(focus_this_week(&w.s, at(2027, 1, 13, 18, 0)) == 50);            // only the turn that ended
+    // ISO weeks, and the focus time of a week
+    char wk[10];
+    iso_week(at(2027, 1, 13, 10, 0), wk); CHECK(!strcmp(wk, "2027-W02"));
+    iso_week(at(2027, 1, 3, 23, 0), wk); CHECK(!strcmp(wk, "2026-W53"));
+    iso_week(at(2027, 1, 4, 0, 30), wk); CHECK(!strcmp(wk, "2027-W01"));
+    iso_week(at(2026, 12, 31, 12, 0), wk); CHECK(!strcmp(wk, "2026-W53"));
+    iso_week(at(2025, 12, 29, 12, 0), wk); CHECK(!strcmp(wk, "2026-W01"));
+    Model f; model_defaults(&f);
+    Task *tm = task_add(&f); tm->kind = KIND_TIME; tm->minutes = 25; tm->created = at(2027, 1, 13, 9, 0); tm->due = tm->created;
+    task_finish(&f, tm, HOW_TIMER, at(2027, 1, 13, 10, 0));
+    CHECK(focus_this_week(&f.s, at(2027, 1, 14, 9, 0)) == 25 && focus_this_week(&f.s, at(2027, 1, 18, 9, 0)) == 0);
 }
 
 int main(int argc, char **argv) {

@@ -1,6 +1,6 @@
 # Only for the checks on Linux and for trying a Windows build from Linux.
 # On Windows use build.bat, on a Mac build-mac.sh.
-CORE = src/model.c src/json.c src/totp.c src/canvas.c src/ical.c src/checks.c src/gfx.c src/font.c src/sprites.c src/bridge.c src/update.c src/shop.c
+CORE = src/model.c src/json.c src/totp.c src/canvas.c src/ical.c src/checks.c src/gfx.c src/font.c src/sprites.c src/bridge.c src/update.c src/shop.c src/groups.c
 CFLAGS = -std=c11 -O1 -g -Wall -Wextra -Wno-missing-field-initializers
 
 test: build/unit
@@ -29,6 +29,15 @@ selftest: tests/selftest_posix.c $(CORE) $(APP) src/*.h
 	python3 tests/fake_canvas.py 8765 2>/dev/null & echo $$! > build/fake.pid; sleep 1; \
 	./build/selftest http://127.0.0.1:8765; s=$$?; kill `cat build/fake.pid`; exit $$s
 .PHONY: selftest
+
+# The groups: the server's own checks, then the app against it on this computer.
+groups: tests/selftest_posix.c $(CORE) $(APP) src/*.h server/*.js server/*.mjs server/schema.sql
+	mkdir -p build
+	node server/test.mjs
+	$(CC) $(CFLAGS) tests/selftest_posix.c $(CORE) $(APP) -o build/selftest
+	node server/dev.mjs 8788 2>/dev/null & echo $$! > build/groups.pid; sleep 1; \
+	./build/selftest --groups http://127.0.0.1:8788; s=$$?; kill `cat build/groups.pid`; exit $$s
+.PHONY: groups
 
 # The extension's helper for Linux, only for the browser checks (tests/extension).
 host: tests/host_posix.c $(CORE) src/*.h
