@@ -223,7 +223,8 @@ jobs:
             build/NotMeow-mac.zip
             mac-*.png
 
-  # A tag like v0.1.0 makes a draft release with both downloads. It stays a draft until someone publishes it by hand.
+  # A tag like v0.1.0 makes a draft release with the downloads. It stays a draft until someone publishes it by hand.
+  # A release made first on github.com (which makes the tag) gets the same downloads added to it.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [checks, extension, firefox, windows, mac]
@@ -244,10 +245,14 @@ jobs:
         with:
           name: extension
           path: dl/extension
-      - name: Draft the release
+      - name: Draft the release, or add the downloads to the one already there
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V=${GITHUB_REF_NAME#v}
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Not Meow $V" --notes "" \
-            dl/windows/NotMeow.exe "$(find dl/mac -name NotMeow-mac.zip | head -1)" dl/extension/not-meow-chrome.zip dl/extension/not-meow-firefox.zip
+          FILES="dl/windows/NotMeow.exe $(find dl/mac -name NotMeow-mac.zip | head -1) dl/extension/not-meow-chrome.zip dl/extension/not-meow-firefox.zip"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber $FILES
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Not Meow $V" --notes "" $FILES
+          fi
