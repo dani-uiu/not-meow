@@ -115,8 +115,8 @@ int main(void) {
         app_debug_screen(3, 0); app_frame(&c, &in); app_frame(&c, &in);
         snprintf(n, sizeof n, "17-ajustes-con-luna-%s", sfx); save(&c, n, 2);
     }
-    int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY };
-    for (int wi = 0; wi < 5; wi++) {
+    int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN };
+    for (int wi = 0; wi < (int)(sizeof whos / sizeof *whos); wi++) {
         int who = whos[wi];
         m->s.who = who;
         Canvas cat = canvas_new(CAT_W * 4, CAT_H);

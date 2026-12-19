@@ -696,19 +696,18 @@ static void settings_screen(i64 now) {
     char b[300];
     // the cat
     label(12, y, T("Tu gato", "Your cat"), MUTED); y += 12;
-    static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_LUNA };
-    static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly" };
-    int cats = M.s.luna ? 6 : 5;
-    for (int i = 0; i < cats; i++) {
-        int who = order[i], x = 12 + i * 46;
+    static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN, WHO_LUNA };
+    static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan" };
+    int cats = M.s.luna ? 9 : 8;
+    for (int i = 0; i < cats; i++) {   // rows of six: the cell and its name under it
+        int who = order[i], x = 12 + (i % 6) * 46, cy = y + (i / 6) * 64;
         const SprSet *s = spr_sit(who, who == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
-        if (who == M.s.who) { rect(ui.c, x, y - ui.scroll, 44, 44, CREAM); frame(ui.c, x, y - ui.scroll, 44, 44, ACCENT); }
-        spr_draw(ui.c, s, 0, x + (44 - s->w) / 2, y + 42 - s->h - ui.scroll, false);
-        if (hit(x, y, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
+        if (who == M.s.who) { rect(ui.c, x, cy - ui.scroll, 44, 44, CREAM); frame(ui.c, x, cy - ui.scroll, 44, 44, ACCENT); }
+        spr_draw(ui.c, s, 0, x + (44 - s->w) / 2, cy + 42 - s->h - ui.scroll, false);
+        if (hit(x, cy, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
+        label(x + (44 - text_w(names[who])) / 2, cy + 48, names[who], who == M.s.who ? INK : MUTED);
     }
-    y += 48;
-    for (int i = 0; i < cats; i++) { int who = order[i]; label(12 + i * 46 + (44 - text_w(names[who])) / 2, y, names[who], who == M.s.who ? INK : MUTED); }
-    y += 18;
+    y += ((cats + 5) / 6) * 64 + 2;
     // hours
     label(12, y, T("Horario del gato", "The cat's hours"), MUTED); y += 12;
     label(12, y + 4, T("de", "from"), INK);

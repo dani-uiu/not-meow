@@ -142,6 +142,8 @@ static void test_save(void) {
     // a broken hand edit does not break the app
     model_read(&r, "[settings]\nwho=99\nday_start=-5\n[task]\nid=7\nkind=4\nfree=12\nwitness=3\n[nonsense]\nx=1\n");
     CHECK(r.s.who == WHO_MISIFUS && r.s.day_start == 480 && r.n == 1 && r.t[0].kind == KIND_DELIVER && r.t[0].free == FREE_TIMER && r.next_id == 8);
+    model_read(&r, "[settings]\nwho=8\n");          // Pan-Pan, the last cat, keeps its number
+    CHECK(r.s.who == WHO_PANPAN);
     model_read(&r, "[settings]\nwho=3\n");          // Luna, but not unlocked
     CHECK(r.s.who == WHO_MISIFUS);
     model_read(&r, "");
@@ -282,6 +284,7 @@ static void test_sprites(void) {
     CHECK(spr_anim(WHO_MISIFUS, AN_ECHADO)->ay > 0);
     CHECK(spr_icon(IC_TIMER)->w > 0);
     CHECK(spr_sit(WHO_MOLLY, EMO_SUENO)->w > 0 && spr_anim(WHO_HIGGS, AN_IRSE)->n == spr_anim(WHO_MISIFUS, AN_IRSE)->n);
+    CHECK(spr_sit(WHO_PANPAN, EMO_SORPRESA)->w > 0 && spr_anim(WHO_FELIX, AN_DORMIDO)->n == spr_anim(WHO_MISIFUS, AN_DORMIDO)->n && spr_anim(WHO_PULGA, AN_LLEGAR)->ay == spr_anim(WHO_MISIFUS, AN_LLEGAR)->ay);
 }
 
 static int konami_run(const int *k, int n) { int s = 0; for (int i = 0; i < n; i++) s = konami_feed(s, k[i]); return s; }
