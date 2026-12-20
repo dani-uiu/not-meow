@@ -26,7 +26,11 @@ fs.mkdirSync(out, { recursive: true });
 let fails = 0;
 const ok = (c, what) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${what}`); if (!c) fails++; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const state = kind => execFileSync(host, ['--state', kind, data]);
+// The app writes its state every few seconds; a state older than 30 s means the app is
+// closed. Firefox can take that long to start here, so keep writing it like the app does.
+let estadoActual = 'blocking';
+const state = kind => { estadoActual = kind; execFileSync(host, ['--state', kind, data]); };
+const latido = setInterval(() => state(estadoActual), 5000);
 
 // Firefox reads the helper's manifest from ~/.mozilla/native-messaging-hosts on Linux
 const hosts = path.join(os.homedir(), '.mozilla', 'native-messaging-hosts');
@@ -101,6 +105,7 @@ try {
 } finally {
   await browser.close();
   server.close();
+  clearInterval(latido);
 }
 for (const f of ['ff-tapado']) {
   const p = path.join(out, `${f}.png`);

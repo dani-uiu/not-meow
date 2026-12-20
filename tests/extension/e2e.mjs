@@ -29,7 +29,11 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-chrome-'));
 let fails = 0;
 const ok = (c, what) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${what}`); if (!c) fails++; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const state = kind => { if (host) execFileSync(path.resolve(host), ['--state', kind, data]); };
+// The app writes its state every few seconds and one older than 30 s means it is closed:
+// keep writing it like the app does, so a slow browser start does not look like a closed app.
+let estadoActual = 'blocking';
+const state = kind => { estadoActual = kind; if (host) execFileSync(path.resolve(host), ['--state', kind, data]); };
+const latido = setInterval(() => state(estadoActual), 5000);
 
 if (host) {
   const dir = path.join(profile, 'NativeMessagingHosts');
