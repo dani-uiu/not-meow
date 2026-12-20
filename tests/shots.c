@@ -293,6 +293,33 @@ int main(void) {
             snprintf(n, sizeof n, "42-calendario-%s", sfx); save(&c, n, 2);
             task_remove(m, ct->id); m->s.ical_url[0] = 0; fake_now = keep3;
         }
+        // the home list with nothing to show: every kind of empty, with and without the filters open
+        {
+            static Model keepM; keepM = *m;
+            i64 keep4 = fake_now; fake_now = time_of(2027, 1, 13, 10, 20, 0);
+            struct { const char *name; int tasks, ahead, back; bool hide; } em[] = {
+                { "sin-tareas", 0, 7, 1, false },              // no tasks at all
+                { "solo-hechas-viejas", 1, 7, 1, false },      // only things done long ago
+                { "solo-mas-adelante", 2, 7, 1, false },       // only things far ahead
+                { "hoy-nada", 2, 0, 0, false },                // "Today" with things next week
+                { "sin-hechas", 1, 7, VIEW_ALL, true },        // done ones hidden, nothing pending
+            };
+            for (int e = 0; e < (int)(sizeof em / sizeof *em); e++) {
+                m->n = 0; m->s.view_ahead = em[e].ahead; m->s.view_back = em[e].back; m->s.view_hide_done = em[e].hide;
+                for (int q = 0; em[e].tasks == 1 && q < 3; q++) {
+                    Task *et = task_add(m); snprintf(et->title, sizeof et->title, "Tarea vieja %d", q + 1);
+                    et->kind = KIND_DELIVER; et->free = FREE_FILE; et->created = fake_now - 20 * 86400;
+                    et->due = fake_now - (10 + q) * 86400; et->state = ST_DONE; et->how = HOW_BY_HAND; et->done_at = et->due;
+                }
+                for (int q = 0; em[e].tasks == 2 && q < 2; q++) {
+                    Task *et = task_add(m); snprintf(et->title, sizeof et->title, "Ensayo %d", q + 1);
+                    et->kind = KIND_DELIVER; et->free = FREE_FILE; et->created = fake_now; et->due = fake_now + (12 + q) * 86400;
+                }
+                app_debug_screen(0, 0); app_frame(&c, &in); app_frame(&c, &in);
+                snprintf(n, sizeof n, "43-vacio-%d-%s-%s", e + 1, em[e].name, sfx); save(&c, n, 2);
+            }
+            *m = keepM; fake_now = keep4;
+        }
     }
     {   // the cat on a covered window with a bed and glasses
         Settings keep_s = m->s;

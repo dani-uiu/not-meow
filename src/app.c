@@ -827,9 +827,11 @@ static void home(i64 now) {
     if (!filters_open && over_area(0, top, APP_W, list_h)) list_scroll -= ui.in->wheel;
     if (list_scroll > total - list_h) list_scroll = total - list_h;
     if (list_scroll < 0) list_scroll = 0;
-    if (!M.n) text_wrap(c, T("Aún no tienes tareas. Las de Canvas llegan solas cuando conectes tu cuenta en Ajustes.", "No tasks yet. Canvas assignments arrive by themselves once you connect your account in Settings."), 12, y + 6, APP_W - 24, MUTED, 3);
-    else if (!k) text_wrap(c, T("Nada que mostrar con estos filtros.", "Nothing to show with these filters."), 12, y + 6, APP_W - 24, MUTED, 3);
-    int ry = y - list_scroll;
+    int empty_h = 0;     // the empty list's words, with the "more outside the filters" line under them
+    if (!M.n) empty_h = text_wrap(c, T("Aún no tienes tareas. Las de Canvas llegan solas cuando conectes tu cuenta en Ajustes.", "No tasks yet. Canvas assignments arrive by themselves once you connect your account in Settings."), 12, y + 6, APP_W - 24, MUTED, 3) * (FONT_H + 3) + 4;
+    else if (!k) empty_h = text_wrap(c, T("Nada que mostrar con estos filtros.", "Nothing to show with these filters."), 12, y + 6, APP_W - 24, MUTED, 3) * (FONT_H + 3) + 4;
+    total += empty_h;
+    int ry = y - list_scroll + empty_h;
     for (int j = 0; j < k; j++) {
         if (rows[j].task < 0) {                                       // a day's heading
             if (j) ry += 4;
