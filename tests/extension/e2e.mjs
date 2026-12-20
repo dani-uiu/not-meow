@@ -63,7 +63,7 @@ const browser = await puppeteer.launch({
   // Chrome on Linux takes its own pages' language from LANGUAGE (for the step pictures)
   env: { ...process.env, NOTMEOW_DIR: data, LANGUAGE: 'es_MX:es', LANG: 'es_MX.UTF-8' },
   ignoreDefaultArgs: ['--disable-extensions'],
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox', '--lang=es-MX'],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox', '--lang=es-MX', '--host-resolver-rules=MAP videotube.com 127.0.0.1'],
 });
 const sessions = new Map();
 const cdp = async page => { if (!sessions.has(page)) sessions.set(page, await page.target().createCDPSession()); return sessions.get(page); };
@@ -172,6 +172,17 @@ try {
       await sleep(300);
       await shot(ce, 'paso-chrome-2');
       await ce.close();
+      // and the cat on a page with a real-looking name, for the same page
+      await sw.evaluate(() => chrome.storage.local.set({ sitios: ['127.0.0.1', 'videotube.com'] }));
+      state('blocking');
+      const vp = await browser.newPage();
+      await size(vp, 1000, 680);
+      await vp.goto(`http://videotube.com:${server.address().port}/`);
+      for (let t = 0; t < 10000; t += 250) { if (await vp.evaluate(() => document.documentElement.getAttribute('data-not-meow') === 'tapado')) break; await sleep(250); }
+      await sleep(1800);
+      await shot(vp, 'paso-tapado');
+      await vp.close();
+      state('old');
     } catch (e) { console.log('(no pictures of the extensions page)', e && e.message); }
   }
 } catch (e) {
