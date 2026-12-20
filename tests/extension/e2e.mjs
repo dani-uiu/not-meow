@@ -182,6 +182,14 @@ try {
       await sleep(1800);
       await shot(vp, 'paso-tapado');
       await vp.close();
+      await sw.evaluate(() => chrome.storage.local.set({ sitios: ['youtube.com', 'tiktok.com', 'videotube.com'] }));
+      const vw = await browser.newPage();
+      await size(vw, 600, 600);
+      await vw.goto(`chrome-extension://${ID}/ventana.html`);
+      await sleep(800);
+      await fit(vw);
+      await shot(vw, 'paso-ventana');
+      await vw.close();
       state('old');
     } catch (e) { console.log('(no pictures of the extensions page)', e && e.message); }
   }
