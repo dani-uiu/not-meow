@@ -66,7 +66,10 @@ jobs:
           pip install pillow >/dev/null
           python3 tools/extension.py --firefox ext-firefox
       - name: Check it the way addons.mozilla.org does
-        run: npx --yes addons-linter ext-firefox
+        run: |
+          npx --yes addons-linter ext-firefox
+          python3 tools/extension.py --firefox-propia ext-firefox-propia
+          npx --yes addons-linter --self-hosted ext-firefox-propia
       - name: Cover a page and take pictures
         env:
           PUPPETEER_SKIP_DOWNLOAD: 'true'

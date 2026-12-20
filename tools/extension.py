@@ -5,6 +5,8 @@
   python3 tools/extension.py --zip OUT    also packs extension/ for Chrome into OUT (a .zip)
   python3 tools/extension.py --firefox DIR   writes the Firefox version into DIR
   python3 tools/extension.py --firefox-zip OUT   packs the Firefox version into OUT, ready for addons.mozilla.org
+  python3 tools/extension.py --firefox-propia DIR   the Firefox version signed outside the store
+                                             ("unlisted"): the same, plus where it looks for updates
 
 Firefox takes the same files with its own manifest: a background page in place
 of Chrome's service worker, its own id, and no Chrome key.
@@ -55,6 +57,9 @@ def pictures():
 FIREFOX_ID = 'not-meow@daniui.dev'      # the same id the app's helper lets in (src/bridge.h)
 
 
+PROPIA = False
+
+
 def firefox_manifest():
     m = json.load(open(os.path.join(EXT, 'manifest.json')))
     m.pop('key', None)
@@ -63,9 +68,9 @@ def firefox_manifest():
         'id': FIREFOX_ID,
         'strict_min_version': '140.0',
         'data_collection_permissions': {'required': ['none']},
-        # signed outside the store ("unlisted"): Firefox looks here for new versions
-        'update_url': 'https://notmeow.daniui.dev/extension/updates.json',
     }}
+    if PROPIA:      # signed outside the store ("unlisted"): Firefox looks here for new versions
+        m['browser_specific_settings']['gecko']['update_url'] = 'https://notmeow.daniui.dev/extension/updates.json'
     return m
 
 
@@ -104,6 +109,9 @@ if __name__ == '__main__':
     if len(sys.argv) > 2 and sys.argv[1] == '--zip':
         pack(sys.argv[2])
     elif len(sys.argv) > 2 and sys.argv[1] == '--firefox':
+        firefox(sys.argv[2])
+    elif len(sys.argv) > 2 and sys.argv[1] == '--firefox-propia':
+        PROPIA = True
         firefox(sys.argv[2])
     elif len(sys.argv) > 2 and sys.argv[1] == '--firefox-zip':
         pack_firefox(sys.argv[2])
