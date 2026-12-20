@@ -21,6 +21,9 @@ int plat_http_download(const char *url);
 int plat_http_send(const char *method, const char *url, const char *bearer, const char *body);
 bool plat_http_take(int id, HttpResp *r);                      // true once it finished
 void plat_open_url(const char *url);
+// The computer's default web browser, as one word: chrome, edge, brave, firefox, opera,
+// vivaldi, arc, safari, or "" when it can't tell. Only to open the right instructions.
+const char *plat_browser(void);
 void plat_choose_path(int purpose, bool folder);               // later calls app_chosen(purpose, path)
 char *plat_clipboard(void);                                    // malloc'd or null
 int plat_running_apps(AppRef *out, int cap);                   // apps with a window open now

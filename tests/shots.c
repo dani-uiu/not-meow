@@ -27,6 +27,7 @@ bool plat_update_place_ok(void) { return true; }
 bool plat_install_update(const char *d, size_t l) { (void)d; (void)l; return false; }
 bool plat_main_visible(void) { return true; }
 void plat_open_url(const char *u) { (void)u; }
+const char *plat_browser(void) { const char *b = getenv("NOTMEOW_BROWSER"); return b ? b : "firefox"; }
 void plat_choose_path(int p, bool f) { (void)p; (void)f; }
 char *plat_clipboard(void) { return 0; }
 int plat_running_apps(AppRef *o, int cap) {

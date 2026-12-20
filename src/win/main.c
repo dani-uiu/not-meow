@@ -123,6 +123,21 @@ void plat_open_url(const char *url) {
     ShellExecuteW(0, L"open", w, 0, 0, SW_SHOWNORMAL);
     free(w);
 }
+const char *plat_browser(void) {
+    static char out[16]; static bool done;
+    if (done) return out;
+    done = true;
+    wchar_t id[128]; DWORD n = sizeof id;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice",
+                     L"ProgId", RRF_RT_REG_SZ, 0, id, &n) != ERROR_SUCCESS) return out;
+    static const struct { const wchar_t *prog; const char *name; } map[] = {
+        { L"ChromeHTML", "chrome" }, { L"MSEdgeHTM", "edge" }, { L"BraveHTML", "brave" }, { L"BraveBHTML", "brave" },
+        { L"FirefoxURL", "firefox" }, { L"FirefoxHTML", "firefox" }, { L"Opera", "opera" }, { L"VivaldiHTM", "vivaldi" }, { L"ArcHTML", "arc" },
+    };
+    for (size_t i = 0; i < sizeof map / sizeof *map; i++)
+        if (!_wcsnicmp(id, map[i].prog, wcslen(map[i].prog))) { snprintf(out, sizeof out, "%s", map[i].name); break; }
+    return out;
+}
 char *plat_clipboard(void) {
     char *out = 0;
     if (!OpenClipboard(main_win)) return 0;

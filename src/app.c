@@ -1189,6 +1189,37 @@ static void cal_screen(i64 now) {
     int s = ui.scroll; ui.scroll = 0; paper(ui.c, 0, 38); title_bar(T("Del calendario", "From calendar")); ui.scroll = s;
 }
 
+// ---- the browser extension's page ---------------------------------------------------------
+// The page with the extension's downloads and steps, opened at the part for your browser.
+#define EXT_PAGE "https://notmeow.daniui.dev/extension"
+static const char *browser_name(const char *b) {
+    static const char *k[] = { "chrome", "edge", "brave", "firefox", "opera", "vivaldi", "arc", "safari" };
+    static const char *n[] = { "Chrome", "Edge", "Brave", "Firefox", "Opera", "Vivaldi", "Arc", "Safari" };
+    for (int i = 0; i < 8; i++) if (!strcmp(b, k[i])) return n[i];
+    return 0;
+}
+static void open_extension_page(void) {
+    const char *b = plat_browser();
+    char url[160];
+    // Opera, Vivaldi and Arc take Chrome's extension the same way Chrome does
+    const char *part = !strcmp(b, "opera") || !strcmp(b, "vivaldi") || !strcmp(b, "arc") ? "chrome" : b;
+    if (browser_name(b)) snprintf(url, sizeof url, "%s#%s", EXT_PAGE, part); else snprintf(url, sizeof url, "%s", EXT_PAGE);
+    plat_open_url(url);
+}
+// The button, and under it which browser the page will open for. Returns the height used.
+static int extension_button(int y) {
+    const char *lab = T("Tapar también sitios web", "Cover websites too");
+    int w = text_w(lab) + 20;
+    if (button(12, y, w, 18, lab, B_PLAIN)) open_extension_page();
+    const char *name = browser_name(plat_browser());
+    if (!name) return 22;
+    char b[120];
+    if (!strcmp(plat_browser(), "safari")) snprintf(b, sizeof b, "%s", T("Safari todavía no: usa Chrome, Edge, Brave o Firefox.", "Not in Safari yet: use Chrome, Edge, Brave or Firefox."));
+    else snprintf(b, sizeof b, T("Te lleva a los pasos para %s.", "Takes you to the steps for %s."), name);
+    text(ui.c, b, 12, y + 22 - ui.scroll, MUTED);
+    return 36;
+}
+
 static void settings_screen(i64 now) {
     bool locked = should_block(&M, now);
     if (over_area(0, 32, APP_W, APP_H - 32)) ui.scroll -= ui.in->wheel;
@@ -1260,9 +1291,8 @@ static void settings_screen(i64 now) {
     label(12, y, T("Páginas que tapa el gato", "Websites the cat covers"), MUTED); y += 14;
     bool ext = extension_seen(now);
     y += wrap(12, y, APP_W - 24, ext ? T("La extensión de tu navegador está conectada. Las páginas se eligen en ella.", "Your browser extension is connected. Pick the websites in it.")
-                                     : T("Instala la extensión de Not Meow en Chrome, Edge o Brave y elige ahí qué páginas tapa.", "Install the Not Meow extension in Chrome, Edge or Brave and pick there which websites it covers."), ext ? GOOD : INK, 3) + 4;
-    if (button(12, y, 110, 18, T("Cómo instalarla", "How to install it"), B_PLAIN)) plat_open_url("https://github.com/dani-uiu/not-meow#browser-extension");
-    y += 28;
+                                     : T("Instala la extensión de Not Meow en Chrome, Edge, Brave o Firefox y elige ahí qué páginas tapa.", "Install the Not Meow extension in Chrome, Edge, Brave or Firefox and pick there which websites it covers."), ext ? GOOD : INK, 3) + 4;
+    y += extension_button(y) + 6;
     // canvas
     hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
     label(12, y, "Canvas", MUTED); y += 12;
@@ -1539,10 +1569,9 @@ static void welcome_screen(i64 now) {
         if (ical_msg[0]) wrap(12, y, APP_W - 24, ical_msg, ncal >= 0 ? GOOD : ACCENT, 2);
     } else {
         text(ui.c, T("También en el navegador (opcional)", "In the browser too (optional)"), 12, y, INK); y += 16;
-        y += wrap(12, y, APP_W - 24, T("Con la extensión de Not Meow, el gato también tapa las páginas que elijas en Chrome, Edge o Brave. Solo funciona con esta app abierta.",
-                                       "With the Not Meow extension, the cat also covers the websites you pick in Chrome, Edge or Brave. It only works while this app is open."), MUTED, 5) + 8;
-        if (button(12, y, 110, 18, T("Cómo instalarla", "How to install it"), B_PLAIN)) plat_open_url("https://github.com/dani-uiu/not-meow#browser-extension");
-        y += 26;
+        y += wrap(12, y, APP_W - 24, T("Con la extensión de Not Meow, el gato también tapa las páginas que elijas en Chrome, Edge, Brave o Firefox. Solo funciona con esta app abierta.",
+                                       "With the Not Meow extension, the cat also covers the websites you pick in Chrome, Edge, Brave or Firefox. It only works while this app is open."), MUTED, 5) + 8;
+        y += extension_button(y) + 4;
         if (extension_seen(now)) label(14, y, T("La extensión ya está conectada.", "The extension is connected."), GOOD);
     }
     footer();

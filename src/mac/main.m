@@ -73,6 +73,22 @@ void plat_open_url(const char *url) {
     NSURL *u = [NSURL URLWithString:@(url)];
     if (u) [NSWorkspace.sharedWorkspace openURL:u];
 }
+const char *plat_browser(void) {
+    static char out[16]; static bool done;
+    if (done) return out;
+    done = true;
+    NSURL *app = [NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:[NSURL URLWithString:@"https://example.com"]];
+    NSString *bid = app ? [[NSBundle bundleWithURL:app].bundleIdentifier lowercaseString] : nil;
+    if (!bid) return out;
+    static const char *map[][2] = {
+        { "com.google.chrome", "chrome" }, { "com.microsoft.edgemac", "edge" }, { "com.brave.browser", "brave" },
+        { "org.mozilla.firefox", "firefox" }, { "com.operasoftware.opera", "opera" }, { "com.vivaldi.vivaldi", "vivaldi" },
+        { "company.thebrowser.browser", "arc" }, { "com.apple.safari", "safari" },
+    };
+    for (size_t i = 0; i < sizeof map / sizeof *map; i++)
+        if (!strncmp(bid.UTF8String, map[i][0], strlen(map[i][0]))) { snprintf(out, sizeof out, "%s", map[i][1]); break; }
+    return out;
+}
 char *plat_clipboard(void) {
     NSString *s = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
     return s ? strdup(s.UTF8String) : 0;
