@@ -106,7 +106,7 @@ jobs:
           $env:NOTMEOW_DIR = "$PWD\ci-groups"
           $srv = Start-Process node -ArgumentList "server/dev.mjs","8789" -PassThru -WindowStyle Hidden
           Start-Sleep 3
-          $p = Start-Process .\NotMeow.exe -ArgumentList "--groups-selftest","http://127.0.0.1:8789" -PassThru
+          $p = Start-Process .\NotMeow.exe -ArgumentList "--groups-selftest","http://127.0.0.1:8789/api" -PassThru
           if (-not $p.WaitForExit(90000)) { throw "the groups self test did not finish" }
           Get-Content "$env:NOTMEOW_DIR\groups-selftest.txt"
           Stop-Process $srv -ErrorAction SilentlyContinue
@@ -228,7 +228,7 @@ jobs:
         run: |
           node server/dev.mjs 8789 & SRV=$!
           for i in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:8789/v1 && break; sleep 0.5; done
-          S=0; NOTMEOW_DIR=$PWD/ci-groups "build/Not Meow.app/Contents/MacOS/NotMeow" --groups-selftest http://127.0.0.1:8789 || S=$?
+          S=0; NOTMEOW_DIR=$PWD/ci-groups "build/Not Meow.app/Contents/MacOS/NotMeow" --groups-selftest http://127.0.0.1:8789/api || S=$?
           cat ci-groups/groups-selftest.txt || true
           kill $SRV || true
           exit $S

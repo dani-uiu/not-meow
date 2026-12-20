@@ -73,7 +73,8 @@ export default {
 };
 
 export async function route(req, env, now) {
-  const url = new URL(req.url); const p = url.pathname.replace(/\/+$/, ''); const m = req.method;
+  // On notmeow.daniui.dev the Worker answers under /api (the landing page has the rest of the site).
+  const url = new URL(req.url); const p = url.pathname.replace(/^\/api(?=\/|$)/, '').replace(/\/+$/, ''); const m = req.method;
   const body = m === 'POST' || m === 'PUT' ? await req.json().catch(() => ({})) : {};
   if (p === '/v1' || p === '') return json({ ok: true, name: 'Not Meow groups' });
 

@@ -36,7 +36,7 @@ groups: tests/selftest_posix.c $(CORE) $(APP) src/*.h server/*.js server/*.mjs s
 	node server/test.mjs
 	$(CC) $(CFLAGS) tests/selftest_posix.c $(CORE) $(APP) -o build/selftest
 	node server/dev.mjs 8788 2>/dev/null & echo $$! > build/groups.pid; sleep 1; \
-	./build/selftest --groups http://127.0.0.1:8788; s=$$?; kill `cat build/groups.pid`; exit $$s
+	./build/selftest --groups http://127.0.0.1:8788/api; s=$$?; kill `cat build/groups.pid`; exit $$s
 .PHONY: groups
 
 # The extension's helper for Linux, only for the browser checks (tests/extension).

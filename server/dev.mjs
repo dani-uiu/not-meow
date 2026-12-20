@@ -9,7 +9,7 @@ let shift = 0;      // the tests move the clock forward with POST /test/clock {"
 http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
   const body = Buffer.concat(chunks);
-  if (req.url === '/test/clock' && req.method === 'POST') { shift += (JSON.parse(body || '{}').days || 0) * 86400e3; res.end('{"ok":true}'); return; }
+  if (req.url.replace(/^\/api/, '') === '/test/clock' && req.method === 'POST') { shift += (JSON.parse(body || '{}').days || 0) * 86400e3; res.end('{"ok":true}'); return; }
   const r = new Request(`http://127.0.0.1:${port}${req.url}`, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body });
   const out = await route(r, env, Date.now() + shift);
   res.writeHead(out.status, Object.fromEntries(out.headers)); res.end(Buffer.from(await out.arrayBuffer()));

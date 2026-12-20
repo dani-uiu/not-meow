@@ -3,7 +3,7 @@
 #pragma once
 #include "nm.h"
 
-#define GROUPS_API "https://grupos.daniui.dev"      // NOTMEOW_GROUPS changes it (tests, your own server)
+#define GROUPS_API "https://notmeow.daniui.dev/api" // NOTMEOW_GROUPS changes it (tests, your own server)
 #define FRIENDS_MAX 20
 
 typedef struct { char name[32]; int who, acc, streak, minutes, goal, bet; bool me; } Friend;

@@ -17,6 +17,10 @@ assert.deepEqual(payouts([{ member: 'a', goal: 60, bet: 20, minutes: 90 }, { mem
 assert.deepEqual(payouts([{ member: 'a', goal: 60, bet: 20, minutes: 0 }]), { a: 0 });
 assert.deepEqual(payouts([{ member: 'a', goal: 60, bet: 20, minutes: 60 }, { member: 'b', goal: 60, bet: 20, minutes: 60 }]), { a: 20, b: 20 });
 
+// under /api, as on notmeow.daniui.dev/api
+assert.equal((await call('GET', '/api/v1')).name, 'Not Meow groups');
+assert.equal((await call('GET', '/api/v1/members/me/groups', 'bad')).status, 401);
+
 const ana = await call('POST', '/v1/members', null, { name: 'Ana <b>', cat: 'triki', streak: 4 });
 assert.equal(ana.status, 201); assert.match(ana.token, /^[0-9a-f]{16}\.[0-9a-f]{32}$/);
 const beto = await call('POST', '/v1/members', null, { name: 'Beto', cat: 'nope' });
