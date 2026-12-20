@@ -10,4 +10,4 @@ routes = [ { pattern = "notmeow.daniui.dev/api/*", zone_name = "daniui.dev" } ]
 [[d1_databases]]
 binding = "DB"
 database_name = "notmeow-grupos"
-database_id = "PON-AQUI-EL-ID"
+database_id = "cf7fa9e1-7769-4b22-854c-8d8351ac0d6f"
