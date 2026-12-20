@@ -306,6 +306,63 @@ static void test_canvas(void) {
     CHECK(canvas_read_planner(&m, 200, "{\"not\":\"a list\"}", now, &changed) == CV_ODD);
 }
 
+
+// What Google, Outlook and Canvas write that the first file doesn't have.
+static int find_title(CalEvent *ev, int n, const char *t, int k) { for (int i = 0; i < n; i++) if (!strcmp(ev[i].title, t) && !k--) return i; return -1; }
+static void test_ical_more(void) {
+    static const char ics[] =
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+        "BEGIN:VEVENT\r\nUID:nueva-york\r\nSUMMARY:Junta en Nueva York\r\n"
+        "DTSTART;TZID=\"America/New_York\":20270301T100000\r\nDTEND;TZID=\"America/New_York\":20270301T110000\r\n"
+        "RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20271130\r\nEND:VEVENT\r\n"
+        "BEGIN:VTIMEZONE\r\nTZID:America/New_York\r\n"
+        "BEGIN:DAYLIGHT\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nDTSTART:19700308T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\r\nEND:DAYLIGHT\r\n"
+        "BEGIN:STANDARD\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nDTSTART:19701101T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\r\nEND:STANDARD\r\n"
+        "END:VTIMEZONE\r\n"
+        "BEGIN:VEVENT\r\nUID:martes\r\nSUMMARY:Segundo martes\r\nDTSTART:20270112T180000Z\r\nRRULE:FREQ=MONTHLY;BYDAY=2TU\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:viernes\r\nSUMMARY:Ultimo viernes\r\nDTSTART:20270129T180000Z\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR;COUNT=3\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:dia15\r\nSUMMARY:Renta\r\nDTSTART;VALUE=DATE:20270101\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=15,-1\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:hasta\r\nSUMMARY:Hasta el viernes\r\nDTSTART:20270301T170000Z\r\nRRULE:FREQ=DAILY;UNTIL=20270305\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:cancelada\r\nSTATUS:CANCELLED\r\nSUMMARY:Cancelada antes de su hora\r\nDTSTART:20270302T170000Z\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:serie\r\nSUMMARY:Serie\r\nDTSTART:20270301T200000Z\r\nDURATION:PT45M\r\nRRULE:FREQ=DAILY;COUNT=3\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:serie\r\nSUMMARY:Serie\r\nRECURRENCE-ID:20270302T200000Z\r\nDTSTART:20270302T200000Z\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:vieja\r\nSUMMARY:Desde 2010\r\nDTSTART:20100101T120000Z\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\n"
+        "END:VCALENDAR\r\n";
+    static CalEvent ev[1000];
+    int n = ical_events(ics, 1803859200 /* 2027-03-01 00:00 UTC */, 1803859200 + 400 * 86400, ev, 1000);
+    CHECK(n > 0);
+    // New York: 10 AM there is 15:00 UTC in winter and 14:00 UTC once their clocks move (Mar 14, Nov 7)
+    int a = find_title(ev, n, "Junta en Nueva York", 1), b = find_title(ev, n, "Junta en Nueva York", 2);
+    CHECK(a >= 0 && ev[a].start == 1804518000 && b >= 0 && ev[b].start == 1805119200);
+    CHECK(ev[b].end - ev[b].start == 3600);
+    int nov = 0; for (int i = 0; i < n; i++) if (!strcmp(ev[i].title, "Junta en Nueva York")) { if (ev[i].start == 1825077600) nov |= 1; if (ev[i].start == 1825686000) nov |= 2; }
+    CHECK(nov == 3);
+    int last = -1; for (int i = 0; i < n; i++) if (!strcmp(ev[i].title, "Junta en Nueva York")) last = i;
+    CHECK(last >= 0 && ev[last].start == 1827500400);   // Nov 29, the last Monday before UNTIL
+    // second Tuesday: Mar 9 2027, Apr 13 2027
+    a = find_title(ev, n, "Segundo martes", 0); b = find_title(ev, n, "Segundo martes", 1);
+    CHECK(a >= 0 && ev[a].start == 1804615200 && b >= 0 && ev[b].start == 1807639200);
+    // last Friday, three times from January: only Mar 26 is in the window
+    CHECK(find_title(ev, n, "Ultimo viernes", 0) >= 0 && find_title(ev, n, "Ultimo viernes", 1) < 0);
+    // the 15th and the last day of each month, all day
+    a = find_title(ev, n, "Renta", 0); b = find_title(ev, n, "Renta", 1);
+    CHECK(a >= 0 && ev[a].allday && when_of(ev[a].start).d == 15 && when_of(ev[b].start).d == 31);
+    // UNTIL as a plain date counts that whole day
+    int hasta = 0; for (int i = 0; i < n; i++) hasta += !strcmp(ev[i].title, "Hasta el viernes");
+    CHECK(hasta == 5);
+    CHECK(find_title(ev, n, "Cancelada antes de su hora", 0) < 0);
+    // a series with one day cancelled, and DURATION in place of DTEND
+    int serie = 0; for (int i = 0; i < n; i++) if (!strcmp(ev[i].title, "Serie")) { serie++; CHECK(ev[i].end - ev[i].start == 45 * 60); }
+    CHECK(serie == 2);
+    // a daily thing from 2010 still shows in 2027 and later
+    a = find_title(ev, n, "Desde 2010", 0);
+    CHECK(a >= 0 && ev[a].start == 1803902400);
+    // more events than room: the soonest ones are kept
+    CalEvent few[3];
+    CHECK(ical_events(ics, 1803859200, 1803859200 + 400 * 86400, few, 3) == 3);
+    CHECK(few[0].start <= few[1].start && few[1].start <= few[2].start && few[0].start == ev[0].start);
+}
+
 static void test_ical(void) {
     char *ics = fixture("calendar.ics");
     CalEvent ev[64];
@@ -315,18 +372,19 @@ static void test_ical(void) {
     // a Mon/Wed class for two weeks, minus a skipped Monday and a moved Wednesday (2), the moved one (1),
     // an all-day deadline (1), a UTC event (1), a daily thing with COUNT=3 (3), a cancelled event (0)
     CHECK(n == 8);
-    int mondays = 0, moved = 0, allday = 0;
+    int classes = 0, moved = 0, allday = 0;
     for (int i = 0; i < n; i++) {
-        When w = when_of(ev[i].start);
-        if (!strcmp(ev[i].title, "Cálculo, clase") && w.wday == 1) mondays++;
-        if (!strcmp(ev[i].title, "Cálculo, clase (movida)")) { moved++; CHECK(w.h == 12); }
+        if (!strcmp(ev[i].title, "Cálculo, clase")) classes++;   // Jan 4 and 6: Jan 11 skipped, Jan 13 moved
+        if (!strcmp(ev[i].title, "Cálculo, clase (movida)")) { moved++; CHECK(ev[i].start == 1799863200); }   // 12:00 in Mexico City, wherever the computer is
+        if (!strcmp(ev[i].title, "Cálculo, clase") && i == 0) CHECK(ev[i].start == 1799074800);
         if (ev[i].allday) { allday++; CHECK(!strcmp(ev[i].title, "Entrega: proyecto, parte 1")); When d = when_of(ical_due(&ev[i])); CHECK(d.h == 23 && d.mi == 59); }
         if (!strcmp(ev[i].title, "Llamada")) { CHECK(ev[i].start == 1799604000); }
     }
-    CHECK(mondays == 1 && moved == 1 && allday == 1);
+    CHECK(classes == 2 && moved == 1 && allday == 1);
     for (int i = 1; i < n; i++) CHECK(ev[i - 1].start <= ev[i].start);
     CHECK(ical_events("<html>no</html>", from, to, ev, 64) < 0);
     free(ics);
+    test_ical_more();
 }
 
 static void test_checks(void) {

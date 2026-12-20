@@ -155,7 +155,7 @@ static void finish_job(HttpResp *r) {
         break;
     }
     case JOB_ICAL: {
-        int n = r->status == 200 ? ical_events(r->body, now - 3600, now + 14 * 86400, cal, 80) : -1;
+        int n = r->status == 200 ? ical_events(r->body, now, now + 14 * 86400, cal, 80) : -1;
         if (r->status == 0) str_copy(ical_msg, T("No hubo respuesta. ¿Hay internet?", "No answer. Is the internet on?"), sizeof ical_msg);
         else if (n < 0) str_copy(ical_msg, T("Ese enlace no es un calendario. Usa la dirección secreta en formato iCal.", "That link is not a calendar. Use the secret address in iCal format."), sizeof ical_msg);
         else snprintf(ical_msg, sizeof ical_msg, T("Funciona: %d eventos en las próximas dos semanas.", "It works: %d events in the next two weeks."), n);
@@ -479,7 +479,7 @@ static char msg[200]; static uint32_t msg_until;
 static void say(const char *s) { str_copy(msg, s, sizeof msg); msg_until = plat_ticks() + 5000; }
 
 // new task form
-static struct { char title[TITLE_MAX]; int kind, free, minutes, day, witness, wait; char clock[8]; char path[PATH_MAX_NM]; char link[URL_MAX]; } nt;
+static struct { char title[TITLE_MAX]; int kind, free, minutes, day, witness, wait; char clock[8]; char path[PATH_MAX_NM]; char link[URL_MAX]; char source[96]; } nt;
 // settings form
 static char f_start[8], f_end[8];
 // witness setup
@@ -1134,6 +1134,7 @@ static void new_screen(i64 now) {
                 t->free = nt.free; t->due = nt_due(now);
                 str_copy(t->path, nt.path, sizeof t->path);
                 t->witness = nt.witness; t->witness_wait = nt.wait;
+                if (nt.source[0]) str_copy(t->source, nt.source, sizeof t->source);   // from the calendar
                 if (nt.free == FREE_CANVAS) {
                     t->canvas_course = c;
                     if (lk == CL_ASSIGNMENT) t->canvas_assignment = item;
@@ -1163,14 +1164,18 @@ static void cal_screen(i64 now) {
         snprintf(b, sizeof b, "%s", cal[i].title);
         int ry = y + i * 26;
         if (ry - ui.scroll < 36) continue;
-        bool over = hit(8, ry, APP_W - 16, 24);
+        char src[96]; snprintf(src, sizeof src, "ical:%.80s@%d", cal[i].uid, day_key(cal[i].start));
+        bool made = task_by_source(&M, src) != 0;      // already one of the tasks: shown, not picked twice
+        bool over = !made && hit(8, ry, APP_W - 16, 24);
         if (over) ui.hand = true;
-        rect(ui.c, 9, ry + 1 - ui.scroll, APP_W - 18, 22, over ? WHITE : CREAM);
-        frame(ui.c, 8, ry - ui.scroll, APP_W - 16, 24, INK);
-        text(ui.c, text_fit(b, APP_W - 30, tb, sizeof tb), 14, ry + 3 - ui.scroll, INK);
-        text(ui.c, w, 14, ry + 13 - ui.scroll, MUTED);
+        rect(ui.c, 9, ry + 1 - ui.scroll, APP_W - 18, 22, over ? WHITE : made ? PAPER : CREAM);
+        frame(ui.c, 8, ry - ui.scroll, APP_W - 16, 24, made ? MUTED : INK);
+        text(ui.c, text_fit(b, APP_W - 30, tb, sizeof tb), 14, ry + 3 - ui.scroll, made ? MUTED : INK);
+        if (made) { char m2[120]; snprintf(m2, sizeof m2, T("%s · ya es tarea", "%s · already a task"), w); text(ui.c, m2, 14, ry + 13 - ui.scroll, MUTED); }
+        else text(ui.c, w, 14, ry + 13 - ui.scroll, MUTED);
         if (over && ui.in->pressed) {
             go(S_NEW);
+            str_copy(nt.source, src, sizeof nt.source);
             str_copy(nt.title, cal[i].title, sizeof nt.title);
             i64 due = ical_due(&cal[i]);
             nt.day = days_apart(now, due);
@@ -1934,6 +1939,10 @@ void app_debug_witness(const char *name) { go(S_WITNESS); str_copy(wz.name, name
 Model *app_debug_model(void) { return &M; }
 void app_debug_welcome(int step) { go(S_WELCOME); wel = step; }
 void app_debug_block(int id) { block_load(id, S_SETTINGS); go(S_BLOCK); }
+void app_debug_calendar(const char *ics, i64 now) {
+    ncal = ical_events(ics, now, now + 14 * 86400, cal, 80); cal_at = plat_ticks();
+    screen = S_CAL; ui.scroll = 0;
+}
 
 void app_chosen(int purpose, const char *path) {
     if (!path || !path[0]) return;

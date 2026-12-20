@@ -53,6 +53,7 @@ void app_debug_welcome(int step);
 void app_debug_block(int id);
 void app_debug_update(const char *version, int state, bool now_pressed);
 void app_debug_friends(bool in_group);
+void app_debug_calendar(const char *ics, i64 now);
 
 static void save(const Canvas *c, const char *name, int S) {
     char p[300]; snprintf(p, sizeof p, "build/shots/%s.ppm", name);
@@ -276,6 +277,19 @@ int main(void) {
         snprintf(n, sizeof n, "41-amigos-apostar-%s", sfx); save(&c, n, 2);
         app_debug_friends(false); m->s.token[0] = 0; m->s.my_name[0] = 0;
         m->s = keep_s; m->s.who = keep_who;
+        // from the calendar: one event is already a task
+        FILE *cf = fopen("tests/fixtures/calendar.ics", "rb");
+        if (cf) {
+            static char ics[8192]; size_t len = fread(ics, 1, sizeof ics - 1, cf); ics[len] = 0; fclose(cf);
+            i64 keep3 = fake_now; fake_now = time_of(2027, 1, 4, 7, 0, 0);
+            str_copy(m->s.ical_url, "https://calendar.google.com/calendar/ical/x/basic.ics", sizeof m->s.ical_url);
+            Task *ct = task_add(m); str_copy(ct->title, "Entrega: proyecto, parte 1", sizeof ct->title);
+            ct->kind = KIND_DELIVER; ct->free = FREE_FILE; ct->due = time_of(2027, 1, 8, 23, 59, 0); ct->created = fake_now;
+            snprintf(ct->source, sizeof ct->source, "ical:entrega-1@google.com@%d", day_key(time_of(2027, 1, 8, 0, 0, 0)));
+            app_debug_calendar(ics, fake_now); app_frame(&c, &in); app_frame(&c, &in);
+            snprintf(n, sizeof n, "42-calendario-%s", sfx); save(&c, n, 2);
+            task_remove(m, ct->id); m->s.ical_url[0] = 0; fake_now = keep3;
+        }
     }
     {   // the cat on a covered window with a bed and glasses
         Settings keep_s = m->s;
