@@ -60,7 +60,8 @@ const browser = await puppeteer.launch({
   defaultViewport: null,
   pipe: true,
   userDataDir: profile,
-  env: { ...process.env, NOTMEOW_DIR: data },
+  // Chrome on Linux takes its own pages' language from LANGUAGE (for the step pictures)
+  env: { ...process.env, NOTMEOW_DIR: data, LANGUAGE: 'es_MX:es', LANG: 'es_MX.UTF-8' },
   ignoreDefaultArgs: ['--disable-extensions'],
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox', '--lang=es-MX'],
 });
