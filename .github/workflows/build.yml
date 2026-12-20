@@ -105,7 +105,7 @@ jobs:
         run: |
           $env:NOTMEOW_DIR = "$PWD\ci-groups"
           $srv = Start-Process node -ArgumentList "server/dev.mjs","8789" -PassThru -WindowStyle Hidden
-          Start-Sleep 3
+          for ($i = 0; $i -lt 40; $i++) { try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8789/api/v1 | Out-Null; break } catch { Start-Sleep -Milliseconds 500 } }
           $p = Start-Process .\NotMeow.exe -ArgumentList "--groups-selftest","http://127.0.0.1:8789/api" -PassThru
           if (-not $p.WaitForExit(90000)) { throw "the groups self test did not finish" }
           Get-Content "$env:NOTMEOW_DIR\groups-selftest.txt"
