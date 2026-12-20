@@ -11,16 +11,23 @@ enum { IC_TIMER, IC_LISTO, IC_HUELLA, IC_ARCHIVO, IC_ESCUELA, IC_COMMIT, IC_TEST
        IC_APP_MISIFUS, IC_APP_TRIKI, IC_APP_DAMI };
 
 // ay: the row where the window's top edge goes (lying poses), or the height.
-// ear: per frame, where the left ear's tip is (x, y), or -1 when the picture has none.
-typedef struct { short w, h, ay, n; const unsigned short *ms; const unsigned *off; const signed char *ear; } SprSet;
+// mk: per frame, where the head's parts are (tools/marcas.py): the nose's x times two, the
+// head's top, the eyes, the neck, and the left and right ear tips (x, y; -1 when hidden).
+// -128 first: no head to dress. al: per frame, how opaque the picture is (fading in and out).
+// dog: Luna's pictures. seated: the neck shows (sitting pictures).
+typedef struct { short w, h, ay, n; const unsigned short *ms; const unsigned *off; const signed char *mk; const unsigned char *al; unsigned char dog, seated; } SprSet;
 
-// The shop's accessories and beds. An accessory goes at the left ear's tip plus (dx, dy);
-// lying: it also shows on the lying cat (a collar does not, the chin hides the neck).
+// The shop's accessories and beds (tools/accesorios.py). An accessory sits on a part of the
+// head: on top (sinking `sink` rows), at an ear tip plus (dx, dy), over the eyes (`row` rows
+// above them) or at the neck plus dy (lie_dy when lying). lie: its version for lying
+// pictures, lie_no: none there. luna: Luna wears it too (neck things: she has her bandana).
 // A bed goes behind the lying cat, its back at (bx, ay + by) of the cat's picture, and
 // some have a front drawn over the cat at (fx, ay + fy).
-enum { ACC_MONO, ACC_FLOR, ACC_GORRITO, ACC_LENTES, ACC_COLLAR, ACC_BUFANDA, ACC_MEDALLA, ACC_BIRRETE, ACC_CORONA, ACC_N };
-enum { BED_CAJA, BED_COJIN, BED_CANASTA, BED_N };
-typedef struct { const SprSet *pic; short dx, dy; bool lying; } SprAcc;
+enum { ACC_MONO, ACC_FLOR, ACC_GORRITO, ACC_COPA, ACC_FIESTA, ACC_BOINA, ACC_LENTES, ACC_SOL, ACC_COLLAR, ACC_BUFANDA,
+       ACC_CORBATIN, ACC_MEDALLA, ACC_BIRRETE, ACC_MAGO, ACC_CORONA, ACC_N };
+enum { BED_CAJA, BED_COJIN, BED_CANASTA, BED_COBIJA, BED_N };
+enum { AK_HEAD, AK_EAR_L, AK_EAR_R, AK_EYES, AK_NECK };
+typedef struct { const SprSet *pic, *lie; char kind; short sink, dx, dy, row, lie_dy; bool luna, lie_no; } SprAcc;
 typedef struct { const SprSet *back; short bx, by; const SprSet *front; short fx, fy; } SprBed;
 const SprAcc *spr_acc(int id);             // null for none
 const SprBed *spr_bed(int id);
@@ -29,6 +36,7 @@ const SprSet *spr_anim(int who, int anim);
 const SprSet *spr_sit(int who, int emo);
 const SprSet *spr_icon(int icon);
 void spr_draw(Canvas *c, const SprSet *s, int frame, int x, int y, bool flip);
-// A cat picture with what it wears: the accessory (ACC_*, -1 none) over it. seated: a
-// sitting picture, where the neck shows. Luna wears nothing.
-void spr_draw_dressed(Canvas *c, const SprSet *s, int frame, int x, int y, bool flip, int acc, bool seated);
+// A cat picture with what it wears: the accessory (ACC_*, -1 none) over it.
+void spr_draw_dressed(Canvas *c, const SprSet *s, int frame, int x, int y, bool flip, int acc);
+// Where that accessory goes on that picture (from its top left, unflipped), and which picture.
+bool spr_acc_place(const SprSet *s, int frame, int acc, const SprSet **pic, int *x, int *y);

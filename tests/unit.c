@@ -599,8 +599,22 @@ static void test_shop(void) {
     CHECK(coins_add(&m.s, 500, now) == COINS_DAY_MAX - 30 && m.s.coins == COINS_DAY_MAX);   // the day's limit
     CHECK(coins_add(&m.s, 5, now + 3600) == 0);
     CHECK(coins_add(&m.s, 5, at(2027, 1, 14, 9, 0)) == 5 && m.s.coins == COINS_DAY_MAX + 5);  // a new day
+    // made and ticked off by hand right away: nothing, unless it came from the calendar or Canvas
+    Model h; model_defaults(&h);
+    t = task_add(&h); t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = now - 600; t->due = now + 3600;
+    task_finish(&h, t, HOW_BY_HAND, now); CHECK(h.s.coins == 0);
+    t = task_add(&h); t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = now - 600; t->due = now + 3600; str_copy(t->source, "ical:x@20270113", sizeof t->source);
+    task_finish(&h, t, HOW_BY_HAND, now); CHECK(h.s.coins == 3);
+    t = task_add(&h); t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = now - 7200; t->due = now + 3600;
+    task_finish(&h, t, HOW_BY_HAND, now); CHECK(h.s.coins == 6);
+    t = task_add(&h); t->kind = KIND_TIME; t->minutes = 180; t->created = now; t->due = now;
+    task_finish(&h, t, HOW_TIMER, now); CHECK(h.s.coins == 6 + COINS_TIMER_MAX);
+    // betting: half of what you have, up to the most
+    h.s.coins = 15; CHECK(bet_max(&h.s) == 7);
+    h.s.coins = 120; CHECK(bet_max(&h.s) == 60);
+    h.s.coins = 900; CHECK(bet_max(&h.s) == BET_MAX);
     // buying and wearing
-    m.s.coins = 100;
+    m.s.coins = 120;
     CHECK(!item_owned(&m.s, ACC_MONO) && worn_acc(&m.s) == -1);
     CHECK(shop_buy(&m.s, ACC_LENTES) == BUY_OK && m.s.coins == 0 && item_owned(&m.s, ACC_LENTES));
     CHECK(shop_buy(&m.s, ACC_LENTES) == BUY_HAVE);
@@ -612,7 +626,7 @@ static void test_shop(void) {
     m.s.best_streak = 7;
     CHECK(item_owned(&m.s, ACC_MEDALLA) && !item_owned(&m.s, ACC_BIRRETE));
     CHECK(shop_wear(&m.s, ACC_MEDALLA) && worn_acc(&m.s) == ACC_MEDALLA);
-    m.s.coins = 200;
+    m.s.coins = 260;
     CHECK(shop_buy(&m.s, IT_BED0 + BED_COJIN) == BUY_OK && shop_wear(&m.s, IT_BED0 + BED_COJIN));
     CHECK(worn_bed(&m.s) == BED_COJIN && worn_acc(&m.s) == ACC_MEDALLA);   // a bed and an accessory at once
     // it is saved

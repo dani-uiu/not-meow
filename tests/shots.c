@@ -249,8 +249,8 @@ int main(void) {
         // croquetas and the shop
         int keep_who = m->s.who; Settings keep_s = m->s;
         m->s.coins = 245; m->s.coins_day = day_key(fake_now); m->s.coins_today = 30; m->s.best_streak = 9;
-        m->s.owned = (1u << ACC_MONO) | (1u << ACC_LENTES) | (1u << (IT_BED0 + BED_CAJA));
-        m->s.wear = ACC_LENTES + 1; m->s.bed = BED_CAJA + 1;
+        m->s.owned = (1u << ACC_MONO) | (1u << ACC_LENTES) | (1u << ACC_COPA) | (1u << (IT_BED0 + BED_CAJA));
+        m->s.wear = ACC_COPA + 1; m->s.bed = BED_CAJA + 1;
         app_debug_screen(12, 0); app_frame(&c, &in); app_frame(&c, &in);
         snprintf(n, sizeof n, "33-tienda-%s", sfx); save(&c, n, 2);
         Input sdown = none(); sdown.mx = 150; sdown.my = 300; sdown.wheel = -1000;
@@ -261,6 +261,9 @@ int main(void) {
         m->s.who = WHO_PANPAN; m->s.wear = ACC_MEDALLA + 1; m->s.bed = 0;
         app_debug_screen(12, 0); app_frame(&c, &in); app_frame(&c, &in);
         snprintf(n, sizeof n, "36-tienda-panpan-%s", sfx); save(&c, n, 2);
+        m->s.who = WHO_LUNA; m->s.luna = true; m->s.owned |= (1u << ACC_SOL) | (1u << (IT_BED0 + BED_COBIJA)); m->s.wear = ACC_SOL + 1; m->s.bed = BED_COBIJA + 1;
+        app_debug_screen(12, 0); app_frame(&c, &in); app_frame(&c, &in);
+        snprintf(n, sizeof n, "36b-tienda-luna-%s", sfx); save(&c, n, 2);
         // friends: before joining, and in a group
         app_debug_friends(false);
         str_copy(m->s.my_name, "Dani", sizeof m->s.my_name);
@@ -293,11 +296,12 @@ int main(void) {
     }
     {   // the cat on a covered window with a bed and glasses
         Settings keep_s = m->s;
-        m->s.owned = (1u << ACC_LENTES) | (1u << ACC_GORRITO) | (1u << (IT_BED0 + BED_CAJA)) | (1u << (IT_BED0 + BED_COJIN)) | (1u << (IT_BED0 + BED_CANASTA));
-        int wears[] = { ACC_LENTES, ACC_GORRITO, ACC_LENTES }, bedsel[] = { BED_CAJA, BED_COJIN, BED_CANASTA };
-        Canvas cat = canvas_new(CAT_W * 4, CAT_H * 3);
-        for (int r = 0; r < 3; r++) {
-            m->s.wear = wears[r] + 1; m->s.bed = bedsel[r] + 1; m->s.who = r == 1 ? WHO_TRIKI : WHO_MISIFUS;
+        m->s.owned = (1u << IT_N) - 1; m->s.best_streak = 100;
+        int wears[] = { ACC_LENTES, ACC_GORRITO, ACC_BUFANDA, ACC_MAGO, ACC_SOL }, bedsel[] = { BED_CAJA, BED_COJIN, BED_CANASTA, BED_COBIJA, BED_COBIJA };
+        int whos2[] = { WHO_MISIFUS, WHO_TRIKI, WHO_PANPAN, WHO_HIGGS, WHO_LUNA };
+        Canvas cat = canvas_new(CAT_W * 4, CAT_H * 5);
+        for (int r = 0; r < 5; r++) {
+            m->s.wear = wears[r] + 1; m->s.bed = bedsel[r] + 1; m->s.who = whos2[r];
             int anims[] = { AN_LLEGAR, AN_ECHADO, AN_MOLESTO, AN_DORMIDO };
             for (int a = 0; a < 4; a++) {
                 Cat k = { 0 }; k.anim = anims[a]; k.frame = 1;

@@ -412,8 +412,8 @@ bool cat_step(Cat *k, uint32_t now) {
     return moved;
 }
 // What your cat wears and sleeps on (Luna keeps her bandana).
-static int my_acc(void) { return M.s.who == WHO_LUNA ? -1 : worn_acc(&M.s); }
-static int my_bed(void) { return M.s.who == WHO_LUNA ? -1 : worn_bed(&M.s); }
+static int my_acc(void) { return worn_acc(&M.s); }     // Luna wears what fits her (sprites know)
+static int my_bed(void) { return worn_bed(&M.s); }
 void cat_draw(Canvas *c, const Cat *k) {
     clear(c, 0);
     if (k->gone) return;
@@ -422,7 +422,7 @@ void cat_draw(Canvas *c, const Cat *k) {
     bool lying = k->anim == AN_ECHADO || k->anim == AN_MOLESTO || k->anim == AN_DORMIDO;
     const SprBed *b = lying ? spr_bed(my_bed()) : 0;
     if (b) spr_draw(c, b->back, 0, x + b->bx, CAT_EDGE + b->by, false);
-    spr_draw_dressed(c, s, k->frame, x, y, false, my_acc(), false);
+    spr_draw_dressed(c, s, k->frame, x, y, false, my_acc());
     if (b && b->front) spr_draw(c, b->front, 0, x + b->fx, CAT_EDGE + b->fy, false);
 }
 
@@ -582,7 +582,7 @@ static void footer(void) { band(APP_H - 34, 34, false); }
 static void corner_cat(int emo) {
     const SprSet *cat = spr_sit(M.s.who, emo);
     Canvas one = canvas_new(cat->w, cat->h); clear(&one, 0);
-    spr_draw_dressed(&one, cat, 0, 0, 0, false, my_acc(), true);
+    spr_draw_dressed(&one, cat, 0, 0, 0, false, my_acc());
     int S = 2, x0 = APP_W - 12 - cat->w * S, y0 = APP_H - 10 - cat->h * S;
     for (int x = 2; x < cat->w * S - 2; x++) put(ui.c, x0 + x, y0 + cat->h * S, SHADOW);   // its shadow
     for (int y = 0; y < cat->h; y++) for (int x = 0; x < cat->w; x++) { u32 v = one.px[y * cat->w + x]; if (v >> 24) rect(ui.c, x0 + x * S, y0 + y * S, S, S, v); }
@@ -753,7 +753,7 @@ static void home(i64 now) {
     const Block *br = !block && M.s.apps && now >= M.s.pause_until ? block_resting(&M, now, &rest_until) : 0;
     const SprSet *cat = spr_sit(M.s.who, emo);
     band(0, 44, true);
-    spr_draw_dressed(ui.c, cat, 0, 10, 45 - cat->h, false, my_acc(), true);
+    spr_draw_dressed(ui.c, cat, 0, 10, 45 - cat->h, false, my_acc());
     text(ui.c, "Not Meow", 52, 12, INK);
     char b[200];
     int cx = 52;
@@ -1203,7 +1203,7 @@ static void settings_screen(i64 now) {
         int who = order[i], x = 12 + (i % 6) * 46, cy = y + (i / 6) * 64;
         const SprSet *s = spr_sit(who, who == M.s.who ? EMO_CONTENTO : EMO_NEUTRAL);
         if (who == M.s.who) { rect(ui.c, x, cy - ui.scroll, 44, 44, CREAM); frame(ui.c, x, cy - ui.scroll, 44, 44, ACCENT); }
-        spr_draw_dressed(ui.c, s, 0, x + (44 - s->w) / 2, cy + 42 - s->h - ui.scroll, false, who == M.s.who && who != WHO_LUNA ? worn_acc(&M.s) : -1, true);
+        spr_draw_dressed(ui.c, s, 0, x + (44 - s->w) / 2, cy + 42 - s->h - ui.scroll, false, who == M.s.who ? worn_acc(&M.s) : -1);
         if (hit(x, cy, 44, 44)) { ui.hand = true; if (ui.in->pressed) { M.s.who = who; changed(); } }
         label(x + (44 - text_w(names[who])) / 2, cy + 48, names[who], who == M.s.who ? INK : MUTED);
     }
@@ -1766,10 +1766,14 @@ static void friends_screen(i64 now) {
             stepper(48, y + 18, 70, t1, &g_goal_h, 1, 40, 1);
             snprintf(t2, sizeof t2, "%d", g_bet);
             text(c, T("Apuesta", "Bet"), 128, y + 22 - ui.scroll, MUTED);
-            stepper(170, y + 18, 60, t2, &g_bet, 10, 100, 10);
+            stepper(170, y + 18, 60, t2, &g_bet, BET_MIN, BET_MAX, 10);
             croqueta(234, y + 24);
-            if (button(16, y + 37, 80, 16, T("Apostar", "Bet"), M.s.coins >= g_bet ? B_MAIN : B_PLAIN) && !busy) {
-                if (M.s.coins < g_bet) { snprintf(b, sizeof b, T("Te faltan %d croquetas.", "You need %d more croquetas."), g_bet - M.s.coins); g_say(b, true); }
+            if (button(16, y + 37, 80, 16, T("Apostar", "Bet"), g_bet <= bet_max(&M.s) ? B_MAIN : B_PLAIN) && !busy) {
+                if (g_bet > bet_max(&M.s)) {
+                    if (bet_max(&M.s) < BET_MIN) snprintf(b, sizeof b, T("Para apostar necesitas al menos %d croquetas.", "You need at least %d croquetas to bet."), 2 * BET_MIN);
+                    else snprintf(b, sizeof b, T("Puedes apostar hasta la mitad de tus croquetas: %d.", "You can bet up to half your croquetas: %d."), bet_max(&M.s));
+                    g_say(b, true);
+                }
                 else g_enqueue(GJ_BET);
             }
             text(c, T("Quien cumple se lleva lo de quien no.", "Who makes it takes what the others lost."), 102, y + 41 - ui.scroll, MUTED);
@@ -1783,7 +1787,7 @@ static void friends_screen(i64 now) {
             int ry = y - ui.scroll;
             box(c, 8, ry, APP_W - 16, 46, f->me ? VANILLA : CREAM, f->me ? INK : SHADOW);
             const SprSet *cs = spr_sit(f->who, f->minutes ? EMO_CONTENTO : EMO_NEUTRAL);
-            spr_draw_dressed(c, cs, 0, 12, ry + 44 - cs->h, false, f->who == WHO_LUNA ? -1 : f->acc, true);
+            spr_draw_dressed(c, cs, 0, 12, ry + 44 - cs->h, false, f->acc);
             snprintf(b, sizeof b, "%d. %s%s", i + 1, f->name, f->me ? T(" (tú)", " (you)") : "");
             text(c, b, 52, ry + 6, INK);
             fmt_minutes(f->minutes, t1, sizeof t1);
@@ -1831,6 +1835,8 @@ static void shop_row(int it, int y, i64 now) {
     if (i->streak && !owned) snprintf(sub, sizeof sub, T("Con una racha de %d días (tu mejor: %d)", "With a %d-day streak (your best: %d)"), i->streak, M.s.best_streak);
     else if (i->streak) snprintf(sub, sizeof sub, T("Ganado con una racha de %d días", "Earned with a %d-day streak"), i->streak);
     else if (owned) snprintf(sub, sizeof sub, "%s", on ? T("Lo trae puesto", "Wearing it") : T("Ya es tuyo", "Already yours"));
+    if (!item_is_bed(it) && M.s.who == WHO_LUNA && !spr_acc(it)->luna && (owned || !i->streak))
+        snprintf(sub, sizeof sub, "%s", T("Luna no lo usa: ya trae su paliacate", "Luna skips it: she has her bandana"));
     else snprintf(sub, sizeof sub, T("%d croquetas", "%d croquetas"), i->price);
     if (item_is_bed(it) && owned) snprintf(sub, sizeof sub, "%s", on ? T("Ahí duerme", "Sleeps on it") : T("Ya es tuya", "Already yours"));
     text(c, sub, 44, ry + 16, MUTED);
@@ -1872,13 +1878,13 @@ static void shop_screen(i64 now) {
     title_bar(T("Tienda", "Shop"));
     box(c, 8, 38, APP_W - 16, 62, CREAM, INK);
     const SprSet *sit = spr_sit(M.s.who, EMO_CONTENTO);
-    spr_draw_dressed(c, sit, 0, 16, 96 - sit->h, false, my_acc(), true);
+    spr_draw_dressed(c, sit, 0, 16, 96 - sit->h, false, my_acc());
     const SprSet *lie = spr_anim(M.s.who, AN_ECHADO);
     const SprBed *bed = spr_bed(my_bed());
     int lx = 56, edge = 88;
     hline(c, lx - 2, edge, 64, MUTED);                            // a window's top edge for it to lie on
     if (bed) spr_draw(c, bed->back, 0, lx + bed->bx, edge + bed->by, false);
-    spr_draw_dressed(c, lie, 0, lx, edge - lie->ay, false, my_acc(), false);
+    spr_draw_dressed(c, lie, 0, lx, edge - lie->ay, false, my_acc());
     if (bed && bed->front) spr_draw(c, bed->front, 0, lx + bed->fx, edge + bed->fy, false);
     croqueta(132, 50);
     snprintf(b, sizeof b, T("%d croquetas", "%d croquetas"), M.s.coins);
@@ -2156,16 +2162,16 @@ int app_groups_selftest(const char *base) {
     g_run(GJ_CREATE); G_CHECK(strlen(M.s.group_code) == 6 && !strcmp(M.s.group_name, "Ingeniería"), "create group");
     focus_add(&M.s, 120, plat_now());
     g_run(GJ_HOURS); G_CHECK(M.s.week_sent == 120, "send hours");
-    M.s.coins = 50; g_goal_h = 1; g_bet = 30;
-    g_run(GJ_BET); G_CHECK(M.s.coins == 20 && M.s.bet_week[0] && M.s.bet == 30, "bet");
-    g_run(GJ_BET); G_CHECK(M.s.coins == 20 && g_msg_bad, "bet only once");
+    M.s.coins = 60; g_goal_h = 1; g_bet = 30;
+    g_run(GJ_BET); G_CHECK(M.s.coins == 30 && M.s.bet_week[0] && M.s.bet == 30, "bet");
+    g_run(GJ_BET); G_CHECK(M.s.coins == 30 && g_msg_bad, "bet only once");
     g_run(GJ_VIEW); G_CHECK(gv_ok && gv.n == 1 && gv.f[0].me && gv.f[0].minutes == 120 && gv.f[0].bet == 30 && gv.f[0].who == WHO_TRIKI && !strcmp(gv.f[0].name, "Daniel \"Dani\""), "view");
     M.s.who = WHO_FELIX; g_run(GJ_PROFILE); g_run(GJ_VIEW); G_CHECK(gv_ok && gv.f[0].who == WHO_FELIX, "profile");
     char url[400]; snprintf(url, sizeof url, "%s/test/clock", base);              // a week later
     int id = plat_http_send("POST", url, 0, "{\"days\":7}"); HttpResp r; uint32_t t0 = plat_ticks();
     while (id && !plat_http_take(id, &r) && plat_ticks() - t0 < 20000) plat_sleep(20);
     if (id) free(r.body);
-    g_run(GJ_CLAIM); G_CHECK(M.s.coins == 50 && !M.s.bet_week[0], "collect the week");
+    g_run(GJ_CLAIM); G_CHECK(M.s.coins == 60 && !M.s.bet_week[0], "collect the week");
     g_run(GJ_LEAVE); G_CHECK(!M.s.group_code[0], "leave");
     str_copy(g_code_in, "ZZZZZZ", sizeof g_code_in);
     g_run(GJ_JOIN); G_CHECK(!M.s.group_code[0] && g_msg_bad, "a code that does not exist");

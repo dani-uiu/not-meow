@@ -2,32 +2,43 @@
 #include <stdio.h>
 #include <string.h>
 
+// Prices and streaks as in tools/accesorios.py (the sheet Daniel approved on Dec 19, 2026).
 static const Item items[IT_N] = {
     [ACC_MONO] = { "Moño", "Bow", 60, 0 },
-    [ACC_FLOR] = { "Flor", "Flower", 40, 0 },
-    [ACC_GORRITO] = { "Gorrito", "Beanie", 80, 0 },
-    [ACC_LENTES] = { "Lentes", "Glasses", 100, 0 },
+    [ACC_FLOR] = { "Flor", "Flower", 50, 0 },
+    [ACC_GORRITO] = { "Gorrito", "Beanie", 90, 0 },
+    [ACC_COPA] = { "Sombrero de copa", "Top hat", 160, 0 },
+    [ACC_FIESTA] = { "Gorro de fiesta", "Party hat", 80, 0 },
+    [ACC_BOINA] = { "Boina", "Beret", 110, 0 },
+    [ACC_LENTES] = { "Lentes", "Glasses", 120, 0 },
+    [ACC_SOL] = { "Lentes de sol", "Sunglasses", 140, 0 },
     [ACC_COLLAR] = { "Collar", "Collar", 70, 0 },
-    [ACC_BUFANDA] = { "Bufanda", "Scarf", 90, 0 },
+    [ACC_BUFANDA] = { "Bufanda", "Scarf", 100, 0 },
+    [ACC_CORBATIN] = { "Corbatín", "Bow tie", 80, 0 },
     [ACC_MEDALLA] = { "Medalla", "Medal", 0, 7 },
     [ACC_BIRRETE] = { "Birrete", "Graduation cap", 0, 30 },
+    [ACC_MAGO] = { "Sombrero de mago", "Wizard hat", 0, 60 },
     [ACC_CORONA] = { "Corona", "Crown", 0, 100 },
-    [IT_BED0 + BED_CAJA] = { "Caja", "Box", 120, 0 },
-    [IT_BED0 + BED_COJIN] = { "Cojín", "Cushion", 150, 0 },
-    [IT_BED0 + BED_CANASTA] = { "Canasta", "Basket", 180, 0 },
+    [IT_BED0 + BED_CAJA] = { "Caja", "Box", 200, 0 },
+    [IT_BED0 + BED_COJIN] = { "Cojín", "Cushion", 260, 0 },
+    [IT_BED0 + BED_CANASTA] = { "Canasta", "Basket", 320, 0 },
+    [IT_BED0 + BED_COBIJA] = { "Cobijita", "Blanket", 240, 0 },
 };
 const Item *shop_item(int it) { return it >= 0 && it < IT_N ? &items[it] : 0; }
 bool item_is_bed(int it) { return it >= IT_BED0 && it < IT_N; }
 
 int coins_for(const Task *t) {
     if (t->state != ST_DONE) return 0;
-    if (t->kind == KIND_TIME) { int c = t->minutes / 5; return c < 1 ? 1 : c > 20 ? 20 : c; }
+    if (t->kind == KIND_TIME) { int c = t->minutes / 5; return c < 1 ? 1 : c > COINS_TIMER_MAX ? COINS_TIMER_MAX : c; }
     switch (t->how) {
     case HOW_FILE: case HOW_CANVAS: case HOW_COMMIT: case HOW_WITNESS: return 10;
-    case HOW_BY_HAND: return 3;
+    case HOW_BY_HAND:     // made and ticked off right away gives nothing, unless it came from Canvas or the calendar
+        if (!t->source[0] && t->done_at - t->created < COINS_FRESH_SECS) return 0;
+        return 3;
     default: return 0;            // the witness never answered: it freed itself, nobody saw it done
     }
 }
+int bet_max(const Settings *s) { int m = s->coins / 2; return m > BET_MAX ? BET_MAX : m; }
 int coins_add(Settings *s, int n, i64 now) {
     int today = day_key(now);
     if (s->coins_day != today) { s->coins_day = today; s->coins_today = 0; }

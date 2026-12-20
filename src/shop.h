@@ -5,8 +5,12 @@
 #include "nm.h"
 #include "sprites.h"
 
-#define COINS_DAY_MAX 100          // what one day can give at most
+#define COINS_DAY_MAX 60           // what one day can give at most
 #define COINS_TURN 5               // a work turn of a block that ended with the cat still on
+#define COINS_TIMER_MAX 12         // a timer task: 1 for every 5 minutes, up to an hour's worth
+#define COINS_FRESH_SECS (30 * 60) // a task ticked off by hand this soon after making it gives none
+#define BET_MIN 10
+#define BET_MAX 100                // and never more than half of what you have
 
 // The shop's items: the accessories (ACC_*) first, then the beds (BED_*).
 enum { IT_BED0 = ACC_N, IT_N = ACC_N + BED_N };
@@ -16,6 +20,8 @@ bool item_is_bed(int it);
 
 // How many croquetas finishing this task gives (before the day's limit).
 int coins_for(const Task *t);
+// The most you can bet this week: half your croquetas, up to BET_MAX.
+int bet_max(const Settings *s);
 // Adds croquetas, keeping the day's limit. Returns how many were really added.
 int coins_add(Settings *s, int n, i64 now);
 // Call often: a work turn that ends while the cat was on gives COINS_TURN.
