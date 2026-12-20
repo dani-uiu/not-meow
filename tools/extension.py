@@ -63,6 +63,8 @@ def firefox_manifest():
         'id': FIREFOX_ID,
         'strict_min_version': '140.0',
         'data_collection_permissions': {'required': ['none']},
+        # signed outside the store ("unlisted"): Firefox looks here for new versions
+        'update_url': 'https://notmeow.daniui.dev/extension/updates.json',
     }}
     return m
 

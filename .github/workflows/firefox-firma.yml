@@ -1,0 +1,47 @@
+# Signs the Firefox extension on addons.mozilla.org as "unlisted" (it does not show in the
+# store, but Firefox installs it with one click from notmeow.daniui.dev/extension) and adds
+# not-meow-firefox.xpi to the release. Runs when a release is published, or by hand for a tag.
+# Needs two secrets from addons.mozilla.org > Tools > Manage API Keys:
+#   AMO_JWT_ISSUER (the "JWT issuer") and AMO_JWT_SECRET (the "JWT secret").
+name: firefox-firma
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "La versión (etiqueta) a la que se le agrega la extensión firmada, como v0.3.0"
+        required: true
+permissions:
+  contents: write
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Without the keys there is nothing to sign
+        if: env.AMO_JWT_ISSUER == '' || env.AMO_JWT_SECRET == ''
+        run: echo "::notice::Faltan los secretos AMO_JWT_ISSUER y AMO_JWT_SECRET; la extensión de Firefox no se firmó."
+      - uses: actions/setup-node@v4
+        if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
+        with:
+          node-version: 22
+      - name: Sign it on addons.mozilla.org (unlisted)
+        if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
+        run: |
+          pip install pillow >/dev/null
+          python3 tools/extension.py --firefox ext-firefox
+          npx --yes web-ext@8 sign --channel=unlisted --source-dir ext-firefox --artifacts-dir firmada \
+            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" --approval-timeout 900000
+          f=$(ls firmada/*.xpi | head -1); test -n "$f"
+          cp "$f" not-meow-firefox.xpi
+      - name: Add it to the release
+        if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
+        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber not-meow-firefox.xpi

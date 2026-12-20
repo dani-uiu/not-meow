@@ -143,6 +143,35 @@ try {
     await shot(page, 'ext-tapado-triki');
     state('old');
     ok(await until(false, 10000), 'with the app closed the cat never covers');
+    // pictures for the steps on notmeow.daniui.dev/extension: Chrome's extensions page in
+    // Spanish, with the developer switch on and the button to load the folder marked
+    try {
+      const ce = await browser.newPage();
+      await size(ce, 1100, 620);
+      await ce.goto('chrome://extensions/');
+      await sleep(1200);
+      const marcar = async sel => ce.evaluate(s => {
+        const tb = document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-toolbar').shadowRoot;
+        const dev = tb.querySelector('#devMode');
+        if (s === 'dev') { dev.style.outline = '3px solid #DC6250'; dev.style.outlineOffset = '4px'; dev.style.borderRadius = '12px'; return true; }
+        if (dev.getAttribute('aria-pressed') !== 'true' && !dev.checked) dev.click();
+        dev.style.outline = '';
+        return true;
+      }, sel);
+      await marcar('dev');
+      await sleep(300);
+      await shot(ce, 'paso-chrome-1');
+      await marcar('on');
+      await sleep(800);
+      await ce.evaluate(() => {
+        const tb = document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-toolbar').shadowRoot;
+        const b = tb.querySelector('#loadUnpacked');
+        if (b) { b.style.outline = '3px solid #DC6250'; b.style.outlineOffset = '3px'; }
+      });
+      await sleep(300);
+      await shot(ce, 'paso-chrome-2');
+      await ce.close();
+    } catch (e) { console.log('(no pictures of the extensions page)', e && e.message); }
   }
 } catch (e) {
   console.log('FAIL', e && e.stack || e); fails++;
