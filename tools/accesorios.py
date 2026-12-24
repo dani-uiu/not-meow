@@ -194,7 +194,7 @@ BEDS = [
 ]
 
 # ---- the cats' pictures ---------------------------------------------------------------------
-WHO = ['misifus', 'triki', 'dami', 'luna', 'higgs', 'molly', 'felix', 'pulga', 'panpan']
+WHO = ['misifus', 'triki', 'dami', 'luna', 'higgs', 'molly', 'felix', 'pulga', 'panpan', 'biscuit']
 EMO = ['neutral', 'molesto', 'contento', 'sueno', 'sorpresa']
 SEATED = {'reposo', 'sorpresa'}
 meta = json.load(open(os.path.join(ART, 'meta.json')))

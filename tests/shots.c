@@ -342,7 +342,7 @@ int main(void) {
         canvas_free(&cat);
         m->s = keep_s;
     }
-    int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN };
+    int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN, WHO_BISCUIT };
     for (int wi = 0; wi < (int)(sizeof whos / sizeof *whos); wi++) {
         int who = whos[wi];
         m->s.who = who;
