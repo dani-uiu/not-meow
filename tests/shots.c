@@ -12,7 +12,8 @@
 #include <sys/stat.h>
 
 static i64 fake_now = 0;
-uint32_t plat_ticks(void) { return 123456; }
+static uint32_t fake_ticks = 123456;             // moves only when a check moves it
+uint32_t plat_ticks(void) { return fake_ticks; }
 i64 plat_now(void) { return fake_now; }
 const char *plat_data_dir(void) { return "build/shots"; }
 char *plat_read_file(const char *path, size_t *len) { (void)path; (void)len; return 0; }
@@ -70,6 +71,71 @@ static void save(const Canvas *c, const char *name, int S) {
     fclose(f);
 }
 static Input none(void) { Input in; memset(&in, 0, sizeof in); in.mx = in.my = -1; return in; }
+static void click(Canvas *c, int x, int y) {
+    Input p = none(), after = none(); p.mx = x; p.my = y; p.pressed = p.down = true;
+    app_frame(c, &p); app_frame(c, &after);
+}
+// Is this text on the picture, whole and in this colour?
+static bool shows(const Canvas *c, const char *s, u32 col) {
+    int w = text_w(s); bool found = false;
+    Canvas t = canvas_new(w, FONT_H); clear(&t, 0); text(&t, s, 0, 0, col);
+    for (int y = 0; y + FONT_H <= c->h && !found; y++) for (int x = 0; x + w <= c->w && !found; x++) {
+        found = true;
+        for (int i = 0; i < w * FONT_H && found; i++) found = (t.px[i] == col) == (c->px[(y + i / w) * c->w + x + i % w] == col);
+    }
+    canvas_free(&t);
+    return found;
+}
+static int bad;
+static void check(bool ok, const char *what) { if (!ok) { printf("FAIL (%s) %s\n", lang == 2 ? "es" : "en", what); bad++; } }
+#define L(es, en) (lang == 2 ? (es) : (en))
+
+// Giving up on a task that counts takes the same minute as the emergency exit.
+static void give_up_checks(Canvas *c, Model *m, const char *sfx) {
+    static Model keep; keep = *m;
+    i64 keep_now = fake_now; fake_now = time_of(2027, 1, 13, 10, 20, 0);
+    const char *link = L("Rendirme con esta", "Give up on this one"), *sure = L("Toca otra vez: cuenta como no hecha", "Tap again: counts as not done");
+    const char *w60 = L("Espera 60 segundos...", "Wait 60 seconds..."), *w1 = L("Espera 1 segundos...", "Wait 1 seconds...");
+    const int late = 5, ahead = 4, bx = 20, by = APP_H - 20;
+    Input in = none(); char n[64];
+    m->s.who = WHO_BISCUIT;
+    check(task_counts(m, task_find(m, late), fake_now) && !task_counts(m, task_find(m, ahead), fake_now), "the tasks these checks need");
+    app_debug_screen(1, late); app_frame(c, &in);
+    check(shows(c, link, INK), "give up: the link");
+    click(c, bx, by);
+    check(shows(c, w60, MUTED), "give up: the first click starts the wait");
+    click(c, bx, by);
+    check(task_find(m, late)->state == ST_PENDING, "give up: a second click right away does nothing");
+    fake_ticks += 18000; app_frame(c, &in);
+    snprintf(n, sizeof n, "44-rendirse-espera-%s", sfx); save(c, n, 2);
+    fake_ticks += 41000; click(c, bx, by);
+    check(task_find(m, late)->state == ST_PENDING && shows(c, w1, MUTED), "give up: still waiting after 59 seconds");
+    // leaving the screen, or looking at another task, starts over
+    app_debug_screen(0, 0); app_frame(c, &in); fake_ticks += 5000;
+    app_debug_screen(1, late); app_frame(c, &in);
+    check(shows(c, link, INK), "give up: leaving starts over");
+    click(c, bx, by); fake_ticks += 30000;
+    app_debug_screen(1, ahead); app_frame(c, &in); fake_ticks += 60000;
+    app_debug_screen(1, late); app_frame(c, &in);
+    check(shows(c, link, INK), "give up: another task starts over");
+    click(c, bx, by);
+    check(shows(c, w60, MUTED), "give up: the new wait is a whole minute");
+    fake_ticks += 60000; app_frame(c, &in);
+    check(shows(c, sure, CREAM), "give up: the red button after the wait");
+    check(task_find(m, late)->state == ST_PENDING, "give up: the wait alone does not give up");
+    snprintf(n, sizeof n, "45-rendirse-listo-%s", sfx); save(c, n, 2);
+    click(c, bx, by);
+    check(task_find(m, late)->state == ST_GAVE_UP, "give up: the red button gives up");
+    // one that does not count yet, and one just made, are still two clicks
+    app_debug_screen(1, ahead); app_frame(c, &in); click(c, bx, by);
+    check(shows(c, sure, CREAM), "give up: no wait when it does not count");
+    click(c, bx, by);
+    check(task_find(m, ahead)->state == ST_GAVE_UP, "give up: two clicks when it does not count");
+    *m = keep; m->s.who = WHO_BISCUIT; task_find(m, late)->created = fake_now - 60;
+    app_debug_screen(1, late); app_frame(c, &in); click(c, bx, by); click(c, bx, by);
+    check(!task_find(m, late), "a task just made is deleted in two clicks");
+    *m = keep; fake_now = keep_now;
+}
 
 // Text fields and scrolling, on their own.
 static int ui_checks(void) {
@@ -254,9 +320,16 @@ int main(void) {
         m->s.wear = ACC_COPA + 1; m->s.bed = BED_CAJA + 1;
         app_debug_screen(12, 0); app_frame(&c, &in); app_frame(&c, &in);
         snprintf(n, sizeof n, "33-tienda-%s", sfx); save(&c, n, 2);
+        check(shows(&c, L("Ya es tuyo", "Already yours"), MUTED), "shop: something you own");
+        check(shows(&c, L("Lo trae puesto", "Wearing it"), MUTED), "shop: what it is wearing");
+        check(shows(&c, "50 croquetas", MUTED), "shop: a price");
         Input sdown = none(); sdown.mx = 150; sdown.my = 300; sdown.wheel = -1000;
         app_frame(&c, &sdown); app_frame(&c, &sdown); app_frame(&c, &in);
         snprintf(n, sizeof n, "34-tienda-abajo-%s", sfx); save(&c, n, 2);
+        check(shows(&c, L("Ganado con una racha de 7 días", "Earned with a 7-day streak"), MUTED), "shop: a streak you reached");
+        check(shows(&c, L("Con una racha de 100 días (tu mejor: 9)", "With a 100-day streak (your best: 9)"), MUTED), "shop: a streak still to reach");
+        check(shows(&c, L("Ahí duerme", "Sleeps on it"), MUTED), "shop: the bed in use");
+        check(shows(&c, "260 croquetas", MUTED), "shop: a bed's price");
         app_debug_screen(0, 0); app_frame(&c, &in); app_frame(&c, &in);
         snprintf(n, sizeof n, "35-inicio-croquetas-%s", sfx); save(&c, n, 2);
         m->s.who = WHO_PANPAN; m->s.wear = ACC_MEDALLA + 1; m->s.bed = 0;
@@ -265,6 +338,15 @@ int main(void) {
         m->s.who = WHO_LUNA; m->s.luna = true; m->s.owned |= (1u << ACC_SOL) | (1u << (IT_BED0 + BED_COBIJA)); m->s.wear = ACC_SOL + 1; m->s.bed = BED_COBIJA + 1;
         app_debug_screen(12, 0); app_frame(&c, &in); app_frame(&c, &in);
         snprintf(n, sizeof n, "36b-tienda-luna-%s", sfx); save(&c, n, 2);
+        app_frame(&c, &sdown); app_frame(&c, &in);
+        check(shows(&c, L("Luna no lo usa: ya trae su paliacate", "Luna skips it: she has her bandana"), MUTED), "shop: what Luna does not use");
+        // Biscuit buys the bow: the message has his name
+        m->s.who = WHO_BISCUIT; m->s.owned = 0; m->s.wear = m->s.bed = 0; m->s.coins = 300;
+        app_debug_screen(12, 0); app_frame(&c, &in); click(&c, APP_W - 30, 139);
+        check(m->s.wear == ACC_MONO + 1, "shop: Biscuit buys the bow");
+        check(shows(&c, L("Biscuit ya lo trae puesto.", "Biscuit is wearing it now."), CREAM), "shop: the message names Biscuit");
+        snprintf(n, sizeof n, "36c-tienda-biscuit-%s", sfx); save(&c, n, 2);
+        fake_ticks += 6000;                                       // the message goes away
         // friends: before joining, and in a group
         app_debug_friends(false);
         str_copy(m->s.my_name, "Dani", sizeof m->s.my_name);
@@ -273,6 +355,7 @@ int main(void) {
         app_debug_friends(true); m->s.wear = ACC_LENTES + 1;
         app_debug_screen(13, 0); app_frame(&c, &in); app_frame(&c, &in);
         snprintf(n, sizeof n, "39-amigos-%s", sfx); save(&c, n, 2);
+        check(shows(&c, L("El martes se reparte.", "It is shared out on Tuesday."), MUTED), "friends: shared out on Tuesday");
         Input fdown = none(); fdown.mx = 150; fdown.my = 300; fdown.wheel = -1000;
         app_frame(&c, &fdown); app_frame(&c, &fdown); app_frame(&c, &in);
         snprintf(n, sizeof n, "40-amigos-abajo-%s", sfx); save(&c, n, 2);
@@ -294,6 +377,7 @@ int main(void) {
             snprintf(n, sizeof n, "42-calendario-%s", sfx); save(&c, n, 2);
             task_remove(m, ct->id); m->s.ical_url[0] = 0; fake_now = keep3;
         }
+        give_up_checks(&c, m, sfx);
         // the home list with nothing to show: every kind of empty, with and without the filters open
         {
             static Model keepM; keepM = *m;
@@ -359,6 +443,7 @@ int main(void) {
         canvas_free(&cat);
     }
     canvas_free(&c);
+    if (bad) return 1;
     puts("ok");
     return 0;
 }

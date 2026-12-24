@@ -320,7 +320,7 @@ static void g_finish(HttpResp *r, i64 now) {
             char wk[10]; iso_week(now, wk);
             M.s.coins -= g_bet; if (M.s.coins < 0) M.s.coins = 0;
             str_copy(M.s.bet_week, wk, sizeof M.s.bet_week); M.s.bet = g_bet; M.s.bet_goal = g_goal_h * 60; changed();
-            g_say(T("Listo, tu apuesta ya está. Se reparte el lunes.", "Done, your bet is in. It is shared out on Monday."), false);
+            g_say(T("Listo, tu apuesta ya está. Se reparte el martes.", "Done, your bet is in. It is shared out on Tuesday."), false);
             g_enqueue(GJ_VIEW);
         } else if (!strcmp(err, "already")) g_say(T("Ya apostaste esta semana.", "You already bet this week."), true);
         else g_say(T("No se pudo apostar. Prueba otra vez en un rato.", "Could not place the bet. Try again in a while."), true);
@@ -486,6 +486,7 @@ static char f_start[8], f_end[8];
 static struct { char name[48], secret[40], test[16]; int stage; bool tested; } wz;
 static AppRef running[64]; static int nrunning;
 static char code_in[16]; static int confirm_delete; static uint32_t exit_since; static bool exit_then_quit;
+static uint32_t give_since;                    // when the first click on "give up" was
 static bool luna_pending;
 static int konami_step;
 static int wel, apps_back = S_SETTINGS;       // the first-run guide: which step; where "Done" on the apps screen goes
@@ -932,6 +933,16 @@ static void home(i64 now) {
     if (block && link_text(APP_W - 10 - text_w(T("Salida de emergencia", "Emergency exit")), APP_H - 20, T("Salida de emergencia", "Emergency exit"))) { exit_then_quit = false; go(S_EXIT); }
 }
 
+// The emergency exit and giving up on a task that counts ask for the same wait.
+#define WAIT_SECS 60
+static int wait_left(uint32_t since) { return WAIT_SECS - (int)((plat_ticks() - since) / 1000); }
+static void wait_words(int y, int w, int left) {
+    char b[80];
+    snprintf(b, sizeof b, T("Espera %d segundos...", "Wait %d seconds..."), left);
+    label(12, y, b, MUTED);
+    wrap(12, y + 14, w, T("Si sales de esta pantalla, la cuenta empieza otra vez.", "If you leave this screen, the count starts over."), MUTED, 2);
+}
+
 static void task_screen(i64 now) {
     Task *t = task_find(&M, open_task);
     if (!t) { go(S_HOME); return; }
@@ -1036,10 +1047,14 @@ static void task_screen(i64 now) {
     // giving up on a task
     int by = APP_H - 30;
     bool fresh = now - t->created < 600;
+    if (confirm_delete == t->id && !fresh && task_counts(&M, t, now)) {
+        int left = wait_left(give_since);
+        if (left > 0) { wait_words(APP_H - 50, 200, left); return; }   // the cat sits to its right
+    }
     const char *lab = confirm_delete == t->id ? (fresh ? T("Toca otra vez para borrar", "Tap again to delete") : T("Toca otra vez: cuenta como no hecha", "Tap again: counts as not done"))
                                               : (fresh ? T("Borrar tarea", "Delete task") : T("Rendirme con esta", "Give up on this one"));
     if (confirm_delete == t->id ? button(12, by, 200, 18, lab, B_DANGER) : link_text(12, by + 5, lab)) {
-        if (confirm_delete != t->id) confirm_delete = t->id;
+        if (confirm_delete != t->id) { confirm_delete = t->id; give_since = plat_ticks(); }
         else { if (fresh) task_remove(&M, t->id); else task_give_up(&M, t, now); changed(); go(S_HOME); }
     }
 }
@@ -1230,7 +1245,8 @@ static void settings_screen(i64 now) {
     // the cat
     label(12, y, T("Tu gato", "Your cat"), MUTED); y += 12;
     static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN, WHO_BISCUIT, WHO_LUNA };
-    static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan", "Biscuit" };
+    static const char *names[] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan", "Biscuit" };
+    _Static_assert(sizeof names / sizeof *names == WHO_N, "a name for every cat");
     int cats = M.s.luna ? 10 : 9;
     for (int i = 0; i < cats; i++) {   // rows of six: the cell and its name under it
         int who = order[i], x = 12 + (i % 6) * 46, cy = y + (i / 6) * 64;
@@ -1458,14 +1474,9 @@ static void exit_screen(void) {
     corner_cat(EMO_SORPRESA);
     int y = 40;
     y += wrap(12, y, APP_W - 24, T("Si de verdad lo necesitas, el gato se aparta una hora. Esto reinicia tu racha.", "If you really need it, the cat steps aside for an hour. This resets your streak."), INK, 4) + 8;
-    int left = 60 - (int)((plat_ticks() - exit_since) / 1000);
-    char b[120];
-    if (left > 0) {
-        snprintf(b, sizeof b, T("Espera %d segundos...", "Wait %d seconds..."), left);
-        label(12, y, b, MUTED);
-        y += 14;
-        wrap(12, y, APP_W - 24, T("Si sales de esta pantalla, la cuenta empieza otra vez.", "If you leave this screen, the count starts over."), MUTED, 2);
-    } else if (button(12, y, 200, 20, exit_then_quit ? T("Cerrar Not Meow de todos modos", "Quit Not Meow anyway") : T("Apartar al gato una hora", "Move the cat for an hour"), B_DANGER)) {
+    int left = wait_left(exit_since);
+    if (left > 0) wait_words(y, APP_W - 24, left);
+    else if (button(12, y, 200, 20, exit_then_quit ? T("Cerrar Not Meow de todos modos", "Quit Not Meow anyway") : T("Apartar al gato una hora", "Move the cat for an hour"), B_DANGER)) {
         emergency_exit(&M, plat_now()); changed(); app_save_now();
         if (exit_then_quit) plat_quit(); else go(S_HOME);
     }
@@ -1509,7 +1520,8 @@ static void welcome_screen(i64 now) {
         y += wrap(12, y, APP_W - 24, T("Mientras tengas pendientes, el gato se echa encima de las apps y páginas que elijas. Cuando terminas, se va solo. Elige tu gato.",
                                        "While you have things to do, the cat lies on the apps and websites you pick. When you finish, it leaves by itself. Pick your cat."), MUTED, 5) + 8;
         static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN, WHO_BISCUIT, WHO_LUNA };
-        static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan", "Biscuit" };
+        static const char *names[] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan", "Biscuit" };
+        _Static_assert(sizeof names / sizeof *names == WHO_N, "a name for every cat");
         int cats = M.s.luna ? 10 : 9;
         for (int i = 0; i < cats; i++) {   // rows of six, like in Settings
             int who = order[i], x = 12 + (i % 6) * 46, cy = y + (i / 6) * 64;
@@ -1788,7 +1800,7 @@ static void friends_screen(i64 now) {
             text(c, b, 16, y + 7 - ui.scroll, INK);
             int bw = APP_W - 34, fill = M.s.bet_goal ? bw * (mine > M.s.bet_goal ? M.s.bet_goal : mine) / M.s.bet_goal : 0;
             box(c, 16, y + 21 - ui.scroll, bw + 2, 8, PAPER, INK); rect(c, 17, y + 22 - ui.scroll, fill, 6, mine >= M.s.bet_goal ? GOOD : ACCENT);
-            snprintf(b, sizeof b, T("Llevas %s. El lunes se reparte.", "You have %s. It is shared out on Monday."), t2);
+            snprintf(b, sizeof b, T("Llevas %s. El martes se reparte.", "You have %s. It is shared out on Tuesday."), t2);
             text(c, b, 16, y + 36 - ui.scroll, MUTED);
         } else {
             text(c, T("Reto de esta semana", "This week's goal"), 16, y + 6 - ui.scroll, INK);
@@ -1863,13 +1875,14 @@ static void shop_row(int it, int y, i64 now) {
     const char *name = es() ? i->es : i->en;
     text(c, name, 44, ry + 5, owned ? INK : MUTED);
     char sub[120];
-    if (i->streak && !owned) snprintf(sub, sizeof sub, T("Con una racha de %d días (tu mejor: %d)", "With a %d-day streak (your best: %d)"), i->streak, M.s.best_streak);
+    if (item_is_bed(it) && owned) str_copy(sub, on ? T("Ahí duerme", "Sleeps on it") : T("Ya es tuya", "Already yours"), sizeof sub);
+    else if (!item_is_bed(it) && M.s.who == WHO_LUNA && !spr_acc(it)->luna && (owned || !i->streak))
+        str_copy(sub, T("Luna no lo usa: ya trae su paliacate", "Luna skips it: she has her bandana"), sizeof sub);
+    else if (i->streak && !owned) snprintf(sub, sizeof sub, T("Con una racha de %d días (tu mejor: %d)", "With a %d-day streak (your best: %d)"), i->streak, M.s.best_streak);
+    else if (owned && on) str_copy(sub, T("Lo trae puesto", "Wearing it"), sizeof sub);
     else if (i->streak) snprintf(sub, sizeof sub, T("Ganado con una racha de %d días", "Earned with a %d-day streak"), i->streak);
-    else if (owned) snprintf(sub, sizeof sub, "%s", on ? T("Lo trae puesto", "Wearing it") : T("Ya es tuyo", "Already yours"));
-    if (!item_is_bed(it) && M.s.who == WHO_LUNA && !spr_acc(it)->luna && (owned || !i->streak))
-        snprintf(sub, sizeof sub, "%s", T("Luna no lo usa: ya trae su paliacate", "Luna skips it: she has her bandana"));
+    else if (owned) str_copy(sub, T("Ya es tuyo", "Already yours"), sizeof sub);
     else snprintf(sub, sizeof sub, T("%d croquetas", "%d croquetas"), i->price);
-    if (item_is_bed(it) && owned) snprintf(sub, sizeof sub, "%s", on ? T("Ahí duerme", "Sleeps on it") : T("Ya es tuya", "Already yours"));
     text(c, sub, 44, ry + 16, MUTED);
     const char *bl = 0; int style = B_PLAIN;
     if (owned) bl = on ? T("Quitar", "Take off") : T("Poner", "Put on");
@@ -1883,9 +1896,10 @@ static void shop_row(int it, int y, i64 now) {
         if (r == BUY_SHORT) { snprintf(msg2, sizeof msg2, T("Te faltan %d croquetas.", "You need %d more croquetas."), i->price - M.s.coins); say(msg2); return; }
         if (r == BUY_OK) {
             shop_wear(&M.s, it); changed();
-            static const char *cats[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan" };
-            if (item_is_bed(it)) snprintf(msg2, sizeof msg2, T("%s ya tiene dónde dormir.", "%s has a new bed."), cats[M.s.who]);
-            else snprintf(msg2, sizeof msg2, T("%s ya lo trae puesto.", "%s is wearing it now."), cats[M.s.who]);
+            static const char *names[] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan", "Biscuit" };
+            _Static_assert(sizeof names / sizeof *names == WHO_N, "a name for every cat");
+            if (item_is_bed(it)) snprintf(msg2, sizeof msg2, T("%s ya tiene dónde dormir.", "%s has a new bed."), names[M.s.who]);
+            else snprintf(msg2, sizeof msg2, T("%s ya lo trae puesto.", "%s is wearing it now."), names[M.s.who]);
             say(msg2);
         }
     }
