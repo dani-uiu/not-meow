@@ -166,6 +166,53 @@ static void notice_checks(Canvas *c, Model *m, const char *sfx) {
     *m = keep; fake_now = keep_now;
 }
 
+// The week's summary: a week under way, a full one, an empty one, and the ways in.
+static void week_checks(Canvas *c, Model *m, const char *sfx) {
+    static Model keep; keep = *m;
+    i64 keep_now = fake_now; Input in = none(); char n[64];
+    const HistDay two[] = { { 20270104, 5400, 2, 0, 17 }, { 20270105, 1500, 1, 1, 5 }, { 20270106, 8100, 3, 0, 25 }, { 20270107, 0, 0, 0, 0 },
+                            { 20270108, 36900, 4, 0, 60 }, { 20270109, 40, 0, 0, 0 }, { 20270110, 3600, 1, 0, 12 },
+                            { 20270111, 7200, 2, 0, 20 }, { 20270112, 3000, 1, 1, 10 }, { 20270113, 4500, 1, 0, 12 }, { 20270116, 9000, 5, 0, 30 } };   // the last one is still to come
+    memcpy(m->s.hist, two, sizeof two); m->s.hists = sizeof two / sizeof *two; m->s.hist_from = 20261201; m->s.hist_told = 0;
+    m->s.who = WHO_BISCUIT; m->s.owned = 1u << ACC_LENTES; m->s.wear = ACC_LENTES + 1; m->s.streak = 3; m->s.best_streak = 12;
+    fake_now = time_of(2027, 1, 13, 10, 20, 0);
+    app_debug_screen(0, 0); app_frame(c, &in); app_frame(c, &in);
+    snprintf(n, sizeof n, "46-inicio-semana-%s", sfx); save(c, n, 2);
+    click(c, 74, 30);                                             // the streak opens it
+    check(shows(c, L("4 h 5 min de enfoque", "4 h 5 min of focus"), INK), "week: this week's total, without the days to come");
+    check(shows(c, L("5 min menos que de lunes a miércoles de la semana pasada.", "5 min less than Monday to Wednesday of last week."), MUTED), "week: next to the same days");
+    snprintf(n, sizeof n, "47-semana-en-curso-%s", sfx); save(c, n, 2);
+    click(c, 18, 47);                                             // the week before
+    check(shows(c, L("Semana pasada · 4 ene - 10 ene", "Last week · Jan 4 - Jan 10"), INK) && shows(c, "10 h 15", INK) && shows(c, "<1 min", INK), "week: last week");
+    snprintf(n, sizeof n, "48-semana-llena-%s", sfx); save(c, n, 2);
+    click(c, 18, 47); check(shows(c, L("Semana pasada · 4 ene - 10 ene", "Last week · Jan 4 - Jan 10"), INK), "week: nothing older");
+    click(c, APP_W - 18, 47); check(shows(c, L("Esta semana · 11 ene - 17 ene", "This week · Jan 11 - Jan 17"), INK), "week: and forward again");
+    // with no streak the link by the name still opens it; nothing noted yet
+    m->s.hists = 0; m->s.streak = 0; m->s.best_streak = 0; m->s.hist_from = 20270113;
+    app_debug_screen(0, 0); app_frame(c, &in); app_frame(c, &in);
+    snprintf(n, sizeof n, "49-inicio-sin-racha-%s", sfx); save(c, n, 2);
+    click(c, 160, 16);
+    check(shows(c, L("Aún no hay datos de esta semana.", "There is no data for this week yet."), MUTED), "week: empty");
+    snprintf(n, sizeof n, "50-semana-vacia-%s", sfx); save(c, n, 2);
+    // the day after updating: the days nobody counted say so
+    m->s.hist[0] = (HistDay){ 20270112, 0, 1, 0, 10 }; m->s.hist[1] = (HistDay){ 20270113, 1500, 1, 0, 5 }; m->s.hists = 2;
+    app_debug_screen(14, 0); app_frame(c, &in);
+    check(shows(c, L("Los días se cuentan desde el mié 13 ene.", "Days are counted since Wed Jan 13."), MUTED), "week: since when it counts");
+    snprintf(n, sizeof n, "51-semana-recien-actualizada-%s", sfx); save(c, n, 2);
+    // Monday: said once, and it opens on the week it talks about
+    memcpy(m->s.hist, two, sizeof two); m->s.hists = 10; m->s.hist_from = 20261201; m->n = 0; m->s.last_day = 20270117;
+    fake_now = time_of(2027, 1, 18, 9, 0, 0); fake_ticks += 6000;
+    const char *news = L("Ya está el resumen de tu semana", "Last week's summary is ready. Open");
+    app_debug_screen(3, 0); app_tick(); app_frame(c, &in); check(!m->s.hist_told, "week: not said on another screen");
+    app_debug_screen(0, 0); app_tick(); app_frame(c, &in);
+    check(m->s.hist_told == 20270111 && shows(c, news, CREAM), "week: the news");
+    snprintf(n, sizeof n, "52-semana-aviso-%s", sfx); save(c, n, 2);
+    fake_ticks += 6000; app_tick(); app_frame(c, &in); check(!shows(c, news, CREAM), "week: said once");
+    click(c, 160, 16); check(shows(c, L("Semana pasada · 11 ene - 17 ene", "Last week · Jan 11 - Jan 17"), INK), "week: opens on the one announced");
+    app_debug_screen(14, 0); app_frame(c, &in); check(shows(c, L("Esta semana · 18 ene - 24 ene", "This week · Jan 18 - Jan 24"), INK), "week: then on this one");
+    *m = keep; fake_now = keep_now;
+}
+
 // Text fields and scrolling, on their own.
 static int ui_checks(void) {
     int bad = 0;
@@ -408,6 +455,7 @@ int main(void) {
         }
         give_up_checks(&c, m, sfx);
         notice_checks(&c, m, sfx);
+        week_checks(&c, m, sfx);
         // the home list with nothing to show: every kind of empty, with and without the filters open
         {
             static Model keepM; keepM = *m;

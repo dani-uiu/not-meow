@@ -1,4 +1,5 @@
 #include "shop.h"
+#include "history.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -45,6 +46,7 @@ int coins_add(Settings *s, int n, i64 now) {
     if (n > COINS_DAY_MAX - s->coins_today) n = COINS_DAY_MAX - s->coins_today;
     if (n <= 0) return 0;
     s->coins += n; s->coins_today += n;
+    history_coins(s, n, now);
     return n;
 }
 static void turn_focus(Settings *s) { focus_span(s, s->turn_until - (i64)s->turn_work * 60, s->turn_until); }
@@ -83,7 +85,6 @@ bool week_ok(const char *wk) {                               // so that comparin
     return true;
 }
 
-#define SPAN_KEEP (7 * 86400)      // older ones cannot meet a new one (a timer lasts a day at most)
 i64 span_put(Settings *s, i64 from, i64 to) {
     if (from < 0 || to <= from || to - from > SPAN_KEEP) return 0;
     i64 fresh = to - from, a = from, z = to;
@@ -112,6 +113,7 @@ static void week_open(Settings *s, const char *wk) {
 // Time that crosses Monday's midnight goes whole to the week where it ends. One
 // that ends right at midnight is still Sunday's.
 void focus_span(Settings *s, i64 from, i64 to) {
+    history_focus(s, from, to);
     i64 secs = span_put(s, from, to) + s->focus_secs;
     int mins = (int)(secs / 60); s->focus_secs = (int)(secs % 60);
     char wk[10]; iso_week(to - 1, wk);

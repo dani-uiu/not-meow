@@ -11,6 +11,7 @@
 #include "../src/update.h"
 #include "../src/shop.h"
 #include "../src/notice.h"
+#include "../src/history.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -929,9 +930,120 @@ static void test_notice(void) {
     CHECK(live_starts > 40);                               // the comparison had something to compare
 }
 
+// What each day gave, and the summary of a week.
+static HistDay hd(const Model *m, int day) {
+    for (int i = 0; i < m->s.hists; i++) if (m->s.hist[i].day == day) return m->s.hist[i];
+    return (HistDay){ 0 };
+}
+static void test_history(void) {
+    static Model m; Week w; int diff;
+    // a timer across midnight is split between its days; it counts as done the day it ended
+    model_defaults(&m); tick_rules(&m, at(2027, 1, 12, 9, 0));
+    CHECK(m.s.hist_from == 20270112 && !m.s.hists);
+    timer_task(&m, at(2027, 1, 12, 23, 50), 25);
+    tick_rules(&m, at(2027, 1, 14, 9, 0));                                   // found out days later
+    CHECK(hd(&m, 20270112).secs == 600 && hd(&m, 20270113).secs == 900 && m.s.hists == 2);
+    CHECK(!hd(&m, 20270112).done && hd(&m, 20270113).done == 1 && hd(&m, 20270113).coins == 5 && !hd(&m, 20270112).coins);
+    // each moment counts once, also when the new piece surrounds the counted one, and seconds are kept
+    model_defaults(&m); history_open(&m.s, at(2027, 1, 11, 0, 0));
+    i64 mid = at(2027, 1, 13, 0, 0);
+    focus_span(&m.s, mid - 600, mid + 100); focus_span(&m.s, mid - 1000, mid + 130); focus_span(&m.s, mid - 1000, mid + 130);
+    CHECK(hd(&m, 20270112).secs == 1000 && hd(&m, 20270113).secs == 130);
+    for (int i = 0; i < 100; i++) focus_span(&m.s, mid + 1000 + i * 120, mid + 1000 + i * 120 + 61);    // more pieces than spans
+    CHECK(hd(&m, 20270113).secs == 130 + 6100);
+    history_week(&m.s, at(2027, 1, 13, 20, 0), 0, &w);
+    CHECK(w.secs / 60 == m.s.week_minutes && m.s.week_minutes == (1000 + 130 + 6100) / 60);             // the same as the groups see
+    focus_span(&m.s, mid + 90000, mid + 90000); focus_span(&m.s, mid + 90000, mid + 80000); focus_span(&m.s, -5, 100); focus_span(&m.s, mid, mid + 9 * 86400);
+    CHECK(hd(&m, 20270113).secs == 6230 && m.s.hists == 2);
+    // across Monday: here by day, there whole to the week where it ends
+    model_defaults(&m); history_open(&m.s, at(2027, 1, 4, 0, 0));
+    focus_span(&m.s, at(2027, 1, 17, 23, 30), at(2027, 1, 18, 0, 45));
+    history_week(&m.s, at(2027, 1, 18, 9, 0), 1, &w); CHECK(w.secs == 1800 && w.d[6].secs == 1800 && w.begun == 7);
+    history_week(&m.s, at(2027, 1, 18, 9, 0), 0, &w); CHECK(w.secs == 2700 && w.d[0].secs == 2700 && w.begun == 1 && m.s.week_minutes == 75);
+    // across the year, in one week
+    model_defaults(&m); history_open(&m.s, at(2026, 12, 21, 0, 0));
+    focus_span(&m.s, at(2026, 12, 31, 23, 0), at(2027, 1, 1, 0, 30));
+    history_week(&m.s, at(2027, 1, 1, 9, 0), 0, &w);
+    CHECK(w.d[0].day == 20261228 && w.d[6].day == 20270103 && w.d[3].secs == 3600 && w.d[4].secs == 1800 && w.begun == 5);
+    CHECK(w.secs / 60 == m.s.week_minutes);
+
+    // done, given up, deleted, and what day_roll closes
+    model_defaults(&m); tick_rules(&m, at(2027, 1, 11, 9, 0));
+    Task *t = task_add(&m); t->kind = KIND_DELIVER; t->free = FREE_FILE; t->created = at(2027, 1, 11, 9, 0); t->due = at(2027, 1, 20, 9, 0);
+    task_finish(&m, t, HOW_FILE, at(2027, 1, 11, 10, 0)); task_finish(&m, t, HOW_FILE, at(2027, 1, 11, 11, 0)); task_give_up(&m, t, at(2027, 1, 11, 12, 0));
+    t = task_add(&m); t->kind = KIND_DELIVER; t->created = t->due = at(2027, 1, 11, 9, 0); task_give_up(&m, t, at(2027, 1, 12, 9, 0));
+    t = task_add(&m); t->created = at(2027, 1, 12, 9, 0); task_remove(&m, t->id);
+    t = timer_task(&m, at(2027, 1, 13, 10, 0), 25); t->timer_started = 0;
+    day_roll(&m, at(2027, 1, 16, 9, 0)); tick_rules(&m, at(2027, 1, 16, 9, 1));
+    CHECK(hd(&m, 20270111).done == 1 && !hd(&m, 20270111).missed && hd(&m, 20270111).coins == 10);
+    CHECK(hd(&m, 20270112).missed == 1 && hd(&m, 20270113).missed == 1 && !hd(&m, 20270116).missed && m.s.hists == 3);
+    tick_rules(&m, at(2027, 1, 25, 9, 0)); CHECK(m.n == 0);                    // the tasks are gone, the history is not
+    history_week(&m.s, at(2027, 1, 25, 9, 0), 2, &w); CHECK(w.done == 1 && w.missed == 2 && w.coins == 10 && w.any);
+    // saved and read back
+    HistDay old[HIST_MAX]; memcpy(old, m.s.hist, sizeof old); int from = m.s.hist_from; m.s.hist_told = 20270118;
+    reload(&m); CHECK(m.s.hists == 3 && !memcmp(old, m.s.hist, sizeof(HistDay) * 3) && m.s.hist_from == from && m.s.hist_told == 20270118);
+
+    // comparing: the same days of the week before, only when it was all counted
+    model_defaults(&m); history_open(&m.s, at(2027, 1, 4, 9, 0));
+    focus_span(&m.s, at(2027, 1, 5, 10, 0), at(2027, 1, 5, 11, 0));            // Tuesday, an hour
+    focus_span(&m.s, at(2027, 1, 9, 10, 0), at(2027, 1, 9, 13, 0));            // Saturday, three
+    focus_span(&m.s, at(2027, 1, 13, 10, 0), at(2027, 1, 13, 10, 45));         // the next Wednesday
+    CHECK(history_compare(&m.s, at(2027, 1, 13, 12, 0), 0, &diff) && diff == -15);
+    CHECK(history_compare(&m.s, at(2027, 1, 17, 12, 0), 0, &diff) && diff == 45 - 240);
+    CHECK(history_compare(&m.s, at(2027, 1, 18, 12, 0), 1, &diff) && diff == 45 - 240);
+    CHECK(!history_compare(&m.s, at(2027, 1, 13, 12, 0), 1, &diff));
+    m.s.hist_from = 20270105; CHECK(!history_compare(&m.s, at(2027, 1, 13, 12, 0), 0, &diff));
+    CHECK(history_back(&m.s, at(2027, 1, 13, 12, 0)) == 1 && history_back(&m.s, at(2027, 1, 6, 12, 0)) == 0);
+    CHECK(history_back(&m.s, at(2027, 3, 1, 12, 0)) == 8 && history_back(&m.s, at(2027, 6, 1, 12, 0)) == 0);
+    // the news: once a week, only with something to show, also after saving
+    CHECK(!history_news(&m.s, at(2027, 1, 10, 23, 59)));                       // the first week is not over
+    CHECK(history_news(&m.s, at(2027, 1, 11, 0, 0)) && !history_news(&m.s, at(2027, 1, 11, 0, 1)));
+    reload(&m); CHECK(!history_news(&m.s, at(2027, 1, 14, 9, 0)));
+    CHECK(!history_news(&m.s, at(2027, 1, 10, 22, 0)) && !history_news(&m.s, at(2027, 1, 11, 9, 0)));   // flew west and came back
+    CHECK(history_news(&m.s, at(2027, 1, 20, 9, 0)) && !history_news(&m.s, at(2027, 1, 27, 9, 0)));     // then an empty week
+
+    // a clock that was ahead: nothing is lost, and nothing shows before its day
+    tick_rules(&m, at(2030, 5, 1, 9, 0)); focus_span(&m.s, at(2030, 5, 1, 9, 0), at(2030, 5, 1, 10, 0));
+    focus_span(&m.s, at(2027, 1, 22, 9, 0), at(2027, 1, 22, 10, 0));
+    tick_rules(&m, at(2027, 1, 20, 9, 0));
+    history_week(&m.s, at(2027, 1, 20, 9, 0), 0, &w); CHECK(!w.any && w.begun == 3 && !w.d[4].secs);
+    history_week(&m.s, at(2027, 1, 20, 9, 0), 1, &w); CHECK(w.secs == 45 * 60);
+    CHECK(history_back(&m.s, at(2027, 1, 20, 9, 0)) == 2 && m.s.hist_from == 20270105);
+    // a new install with the clock ahead starts counting today
+    model_defaults(&m); history_open(&m.s, at(2030, 5, 1, 9, 0)); history_open(&m.s, at(2027, 1, 20, 9, 0)); CHECK(m.s.hist_from == 20270120);
+
+    // full: the oldest days go, and an even older one does not come in
+    model_defaults(&m); history_open(&m.s, at(2026, 10, 1, 9, 0));
+    for (int i = 0; i < 100; i++) coins_add(&m.s, 1, at(2026, 10, 1 + i, 12, 0));
+    CHECK(m.s.hists == HIST_MAX && m.s.hist[HIST_MAX - 1].day == day_key(at(2026, 10, 100, 12, 0)) && m.s.hist[0].day == day_key(at(2026, 10, 38, 12, 0)));
+    focus_span(&m.s, at(2026, 10, 1, 9, 0), at(2026, 10, 1, 10, 0));
+    CHECK(m.s.hists == HIST_MAX && !hd(&m, 20261001).day && m.s.hist[0].secs == 0);
+    reload(&m); CHECK(m.s.hists == HIST_MAX);
+    bool sorted = true; for (int i = 1; i < m.s.hists; i++) sorted = sorted && m.s.hist[i - 1].day < m.s.hist[i].day;
+    CHECK(sorted);
+
+    // an older file has no history: only its tasks and its last day's croquetas, and only the first time
+    model_read(&m, "[settings]\nlast_day=20270112\ncoins=40\ncoins_today=15\ncoins_day=20270112\nweek=2027-W02\nweek_minutes=90\n"
+                   "[task]\nid=1\nkind=1\nstate=1\ndone_at=0\n[task]\nid=2\nkind=1\nstate=0\n");
+    m.t[0].done_at = at(2027, 1, 12, 10, 0); m.s.hists = 0; m.s.hist_from = 0;
+    char *txt = model_write(&m), *cut = strstr(txt, "hist_from="), *end = strstr(cut, "bet=");
+    CHECK(!end); end = strstr(cut, "[task]"); memmove(cut, end, strlen(end) + 1);   // as v0.3 would write it
+    model_read(&m, txt); free(txt);
+    CHECK(m.s.hists == 1 && hd(&m, 20270112).done == 1 && hd(&m, 20270112).coins == 15 && !hd(&m, 20270112).secs && !m.s.hist_from);
+    reload(&m); reload(&m); CHECK(hd(&m, 20270112).done == 1 && hd(&m, 20270112).coins == 15);
+    tick_rules(&m, at(2027, 1, 13, 9, 0)); CHECK(m.s.hist_from == 20270113 && m.s.week_minutes == 90);
+    CHECK(!history_news(&m.s, at(2027, 1, 14, 9, 0)));
+    model_read(&m, "[settings]\nstreak=2\n"); history_week(&m.s, at(2027, 1, 13, 9, 0), 0, &w); CHECK(!m.s.hists && !w.any);
+    // broken lines
+    model_read(&m, "[settings]\nhist_from=20271345\nhist_told=-3\nhist=hola\nhist=\nhist=20270113\nhist=20270113 60 1 0\nhist=20270230 60 1 0 5\nhist=0 60 1 0 5\n"
+                   "hist=99999999999999999999 1 1 1 1\nhist=20270114 -5 0 0 0\nhist=20270113 999999999 -1 70000 5\nhist=20270113 60 1 1 1\nhist=20270111 60 1 0 5\n");
+    CHECK(!m.s.hist_from && !m.s.hist_told && m.s.hists == 2 && m.s.hist[0].day == 20270111 && m.s.hist[0].secs == 60);
+    CHECK(m.s.hist[1].secs == 25 * 3600 && m.s.hist[1].done == 0 && m.s.hist[1].missed == 9999 && m.s.hist[1].coins == 5);
+}
+
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
-    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update(); test_shop(); test_midnight(); test_focus(); test_last_week(); test_bets(); test_notice();
+    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update(); test_shop(); test_midnight(); test_focus(); test_last_week(); test_bets(); test_notice(); test_history();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

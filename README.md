@@ -32,6 +32,10 @@ Once a task is counting, you can't move it to later.
 
 About 5 minutes before the cat comes you get a notification, so you can save your game or your message. In Settings you can make it 10 minutes or turn it off. At the end of a break it tells you 1 minute before.
 
+## Weekly summary
+
+On the home screen, press **Week** (or your streak) to see your focus for each day, what got done and what did not, the croquetas you earned from tasks and turns, and how it compares with the week before. You can look up to 8 weeks back. This summary stays on your computer.
+
 ## Cats
 
 Misifus, Triki and Dami. There is a fourth one if you keep it up for a week.

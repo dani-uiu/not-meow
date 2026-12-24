@@ -4,6 +4,7 @@
 #include "nm.h"
 #include "shop.h"
 #include "notice.h"
+#include "history.h"
 #include "sprites.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -278,6 +279,7 @@ void task_finish(Model *m, Task *t, int how, i64 now) {
     if (t->state != ST_PENDING) return;
     t->state = ST_DONE; t->how = how; t->done_at = now;
     m->s.day_good = true;
+    history_task(&m->s, t);
     coins_add(&m->s, coins_for(t), now);
     if (t->kind == KIND_TIME) {
         i64 from = t->timer_started ? t->timer_started : now - (i64)t->minutes * 60;
@@ -288,6 +290,7 @@ void task_give_up(Model *m, Task *t, i64 now) {
     if (t->state != ST_PENDING) return;
     t->state = ST_GAVE_UP; t->how = HOW_NONE; t->done_at = now;
     m->s.day_bad = true;
+    history_task(&m->s, t);
 }
 void emergency_exit(Model *m, i64 now) {
     m->s.pause_until = now + 3600;
@@ -330,6 +333,7 @@ static void close_day(Model *m, i64 now) {
             if (t->timer_started) continue;                          // still running: it counts the day it runs out
             // a focus block nobody did
             t->state = ST_GAVE_UP; t->done_at = now; m->s.day_bad = true;
+            history_task(&m->s, t);
         } else if (t->kind == KIND_DELIVER && day_key(t->due) < today) {
             m->s.day_bad = true;                                     // still owed, and late
         }
@@ -347,6 +351,7 @@ static void close_day(Model *m, i64 now) {
     }
 }
 void day_roll(Model *m, i64 now) {
+    history_open(&m->s, now);
     // timers that ran out on days before today, oldest first (the app was closed, or
     // it is just past midnight): each one is done on its own day, before that day closes
     for (;;) {
@@ -415,6 +420,8 @@ char *model_write(const Model *m) {
     for (int i = 0; i < s->spans; i++) { char v[48]; snprintf(v, sizeof v, "%lld %lld", (long long)s->span[i].from, (long long)s->span[i].to); kv_s(&b, "span", v); }
     for (int i = 0; i < OWED_MAX && s->owed[i][0]; i++) kv_s(&b, "owed", s->owed[i]);
     kv_s(&b, "bet_week", s->bet_week); kv_i(&b, "bet", s->bet); kv_i(&b, "bet_goal", s->bet_goal);
+    kv_i(&b, "hist_from", s->hist_from); kv_i(&b, "hist_told", s->hist_told);
+    for (int i = 0; i < s->hists; i++) { char v[64]; history_line(&s->hist[i], v, sizeof v); kv_s(&b, "hist", v); }
     for (int i = 0; i < s->apps; i++) { put_s(&b, "[app]\n"); kv_s(&b, "id", s->app[i].id); kv_s(&b, "name", s->app[i].name); }
     for (int i = 0; i < s->blocks; i++) {
         const Block *k = &s->block[i];
@@ -457,6 +464,7 @@ void model_read(Model *m, const char *text) {
     Task *t = 0; AppRef *a = 0; Witness *w = 0; Block *bk = 0;
     const char *p = text;
     int max_id = 0;
+    bool has_hist = false;
     while (p && *p) {
         const char *e = strchr(p, '\n');
         size_t l = e ? (size_t)(e - p) : strlen(p);
@@ -504,6 +512,9 @@ void model_read(Model *m, const char *text) {
             else if (!strcmp(k, "span")) { char *z = v; i64 from = strtoll(v, &z, 10); span_put(s, from, strtoll(z, 0, 10)); }
             else if (!strcmp(k, "owed")) { if (week_ok(v)) owed_put(s, v); }
             S("bet_week", s->bet_week); I("bet", s->bet); I("bet_goal", s->bet_goal);
+            else if (!strcmp(k, "hist_from")) { s->hist_from = n > 0 && n <= 99991231 ? (int)n : 0; has_hist = true; }
+            I("hist_told", s->hist_told);
+            else if (!strcmp(k, "hist")) { history_read(s, v); has_hist = true; }
         } else if (sec == SEC_APP && a) {
             if (0) {} S("id", a->id); S("name", a->name);
         } else if (sec == SEC_BLOCK && bk) {
@@ -567,4 +578,5 @@ void model_read(Model *m, const char *text) {
         if (x->block && !block_find(s, x->block)) x->block = 0;
         if (x->plan_at < 0) x->plan_at = 0;
     }
+    history_repair(m, !has_hist);
 }

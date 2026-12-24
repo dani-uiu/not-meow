@@ -34,6 +34,7 @@ int coins_turns(Model *m, i64 now);
 // kept until the server has it.
 void iso_week(i64 now, char out[10]);                // local time, like 2027-W02
 bool week_ok(const char *wk);
+#define SPAN_KEEP (7 * 86400)                        // older ones cannot meet a new one (a timer lasts a day at most)
 i64 span_put(Settings *s, i64 from, i64 to);         // joins it to the counted time; returns the seconds that are new
 void focus_span(Settings *s, i64 from, i64 to);      // you focused from .. to
 // Call with the real time: starts the new week, and undoes a day or a week that

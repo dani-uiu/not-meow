@@ -59,6 +59,8 @@ typedef struct { char id[160]; char name[80]; } AppRef;      // id: exe name on 
 typedef struct { i64 from, to; } Span;
 #define SPANS_MAX 32
 #define OWED_MAX 4
+typedef struct { int day, secs, done, missed, coins; } HistDay;   // day: yyyymmdd; secs: of focus
+#define HIST_MAX 63                                 // this week and the 8 before it
 
 typedef struct {
     int who;                   // WHO_* (Luna only once unlocked)
@@ -104,6 +106,10 @@ typedef struct {
     char owed[OWED_MAX][10];   // weeks of older bets still to collect, oldest first ("" none)
     char bet_week[10];         // the week of your last bet, until it is collected ("" none)
     int bet, bet_goal;         // croquetas put in, minutes promised
+    // the weekly summary (history.h)
+    HistDay hist[HIST_MAX]; int hists;   // the days that had something, oldest first
+    int hist_from;             // yyyymmdd: the day it started counting (0: not yet)
+    int hist_told;             // yyyymmdd: the Monday of the last week whose summary was announced
 } Settings;
 
 #define TASKS_MAX 200

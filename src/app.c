@@ -493,6 +493,7 @@ static AppRef running[64]; static int nrunning;
 static char code_in[16]; static int confirm_delete; static uint32_t exit_since; static bool exit_then_quit;
 static uint32_t give_since;                    // when the first click on "give up" was
 static bool luna_pending;
+static int week_back; static bool week_news;   // the summary: how many weeks back; last week's was just announced
 static int konami_step;
 static int wel, apps_back = S_SETTINGS;       // the first-run guide: which step; where "Done" on the apps screen goes
 // "when you do it": not planned, at a time, or in a block
@@ -535,6 +536,7 @@ static void go(int s) {
     if (s == S_CAL && M.s.ical_url[0] && (ncal < 0 || plat_ticks() - cal_at > 600000)) { ncal = -1; ical_msg[0] = 0; enqueue(JOB_ICAL, 0); }
     if (s == S_EXIT) exit_since = plat_ticks();
     if (s == S_TASK) code_in[0] = 0;
+    if (s == S_WEEK) { week_back = week_news ? 1 : 0; week_news = false; }
     if (s == S_SETTINGS) apps_back = S_SETTINGS;
     if (s == S_FRIENDS && M.s.token[0] && M.s.group_code[0]) { g_enqueue(GJ_HOURS); g_enqueue(GJ_VIEW); g_busy_view = !gv_ok; }
 }
@@ -749,6 +751,17 @@ static void update_strip(int y, bool block) {
     if (btn && button(APP_W - 12 - bw, y + 3, bw, 16, btn, B_MAIN)) up_press();
 }
 
+// The way to the week's summary that is always there, next to the name: three little bars and its word.
+static bool week_link(void) {
+    const char *lab = T("Semana", "Week");
+    int w = 11 + text_w(lab), x = APP_W - WIN_BUTTONS_W - 6 - 62 - 10 - w;
+    bool over = hit(x - 3, 9, w + 6, 14);
+    if (over) ui.hand = true;
+    u32 col = over ? ACCENT : MUTED;
+    rect(ui.c, x, 16, 2, 3, col); rect(ui.c, x + 3, 12, 2, 7, col); rect(ui.c, x + 6, 14, 2, 5, col);
+    text(ui.c, lab, x + 11, 12, over ? ACCENT : INK);
+    return over && ui.in->pressed;
+}
 static void home(i64 now) {
     // the cat and how things stand
     bool block = should_block(&M, now), hours = in_hours(&M.s, now);
@@ -766,7 +779,10 @@ static void home(i64 now) {
     if (M.s.streak) {
         draw_icon(spr_icon(IC_HUELLA), 52, 26);
         snprintf(b, sizeof b, M.s.streak == 1 ? T("1 día", "1 day") : T("%d días", "%d days"), M.s.streak);
-        text(ui.c, b, 70, 27, MUTED);
+        bool over = hit(50, 24, 22 + text_w(b), 14);       // a press opens the week's summary
+        if (over) ui.hand = true;
+        text(ui.c, b, 70, 27, over ? INK : MUTED);
+        if (over && ui.in->pressed) { go(S_WEEK); return; }
         cx = 70 + text_w(b) + 10;
     }
     {   // the croquetas: a press opens the shop
@@ -779,6 +795,7 @@ static void home(i64 now) {
         if (over && ui.in->pressed) { go(S_SHOP); return; }
     }
     if (button(APP_W - WIN_BUTTONS_W - 6 - 62, 12, 62, 18, T("Ajustes", "Settings"), B_PLAIN)) go(S_SETTINGS);
+    if (week_link()) { go(S_WEEK); return; }
     const char *state;
     if (!M.s.apps) state = T("Primero elige qué apps tapa el gato.", "First choose which apps the cat covers.");
     else if (now < M.s.pause_until) { char t2[8]; When w = when_of(M.s.pause_until); fmt_clock(w.h * 60 + w.mi, t2); snprintf(b, sizeof b, T("Saliste por emergencia. El gato vuelve a las %s.", "You used the emergency exit. The cat is back at %s."), t2); state = b; }
@@ -1953,6 +1970,110 @@ static void shop_screen(i64 now) {
     ui.scroll = s;
 }
 
+// ---- the week's summary -----------------------------------------------------------------
+static void fmt_bar(int secs, char *out, int cap) {        // short, to fit over a bar
+    int m = secs / 60;
+    if (secs && !m) snprintf(out, (size_t)cap, "<1 min");
+    else if (m < 60) snprintf(out, (size_t)cap, m ? "%d min" : "%d", m);
+    else if (m % 60) snprintf(out, (size_t)cap, "%d h %d", m / 60, m % 60);
+    else snprintf(out, (size_t)cap, "%d h", m / 60);
+}
+static void fmt_date(int key, bool wday, char *out, int cap) {   // "lun 11 ene", or without the day of the week
+    char b[48]; fmt_day(time_of(key / 10000, key / 100 % 100, key % 100, 12, 0, 0), 0, b, sizeof b);
+    char *sp = strchr(b, ' ');
+    str_copy(out, wday || !sp ? b : sp + 1, (size_t)cap);
+}
+static void week_words(i64 now, const Week *w, char *out, int cap) {   // next to the week before, or why not
+    static const char *dES[] = { "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo" };
+    static const char *dEN[] = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
+    int diff; char than[120], t[64];
+    if (!history_compare(&M.s, now, week_back, &diff)) {
+        if (M.s.hist_from <= w->d[0].day) { str_copy(out, T("Aún no hay otra semana completa para comparar.", "There is no other full week to compare with yet."), (size_t)cap); return; }
+        fmt_date(M.s.hist_from, true, t, sizeof t);
+        snprintf(out, (size_t)cap, T("Los días se cuentan desde el %s.", "Days are counted since %s."), t);
+        return;
+    }
+    if (week_back) str_copy(than, T("la semana anterior", "the week before"), sizeof than);
+    else if (w->begun == 1) str_copy(than, T("el lunes pasado", "last Monday"), sizeof than);
+    else snprintf(than, sizeof than, T("de lunes a %s de la semana pasada", "Monday to %s of last week"), es() ? dES[w->begun - 1] : dEN[w->begun - 1]);
+    if (!diff) { snprintf(out, (size_t)cap, T("Lo mismo que %s.", "The same as %s."), than); return; }
+    fmt_minutes(diff < 0 ? -diff : diff, t, sizeof t);
+    snprintf(out, (size_t)cap, diff > 0 ? T("%s más que %s.", "%s more than %s.") : T("%s menos que %s.", "%s less than %s."), t, than);
+}
+static void week_screen(i64 now) {
+    static const char *dES[] = { "lun", "mar", "mié", "jue", "vie", "sáb", "dom" }, *dEN[] = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+    Canvas *c = ui.c; char b[240], t1[64], t2[64];
+    title_bar(T("Resumen semanal", "Weekly summary"));
+    // which week, and the arrows
+    int most = history_back(&M.s, now);
+    if (week_back > most) week_back = most;
+    if (week_back < most && button(8, 38, 20, 18, "<", B_PLAIN)) week_back++;
+    if (week_back > 0 && button(APP_W - 28, 38, 20, 18, ">", B_PLAIN)) week_back--;
+    Week w; history_week(&M.s, now, week_back, &w);
+    fmt_date(w.d[0].day, false, t1, sizeof t1); fmt_date(w.d[6].day, false, t2, sizeof t2);
+    if (week_back > 1) snprintf(b, sizeof b, T("Hace %d semanas · %s - %s", "%d weeks ago · %s - %s"), week_back, t1, t2);
+    else snprintf(b, sizeof b, "%s · %s - %s", week_back ? T("Semana pasada", "Last week") : T("Esta semana", "This week"), t1, t2);
+    text(c, b, (APP_W - text_w(b)) / 2, 43, INK);
+    // a bar for each day, with its time written over it
+    panel(8, 62, APP_W - 16, 134);
+    if (!w.any) {
+        const char *none = week_back ? T("No hay datos de esa semana.", "There is no data for that week.") : T("Aún no hay datos de esta semana.", "There is no data for this week yet.");
+        text(c, none, (APP_W - text_w(none)) / 2, 118, MUTED);
+        if (!week_back) {
+            const char *more = T("Aquí verás tu enfoque de cada día.", "Your focus of each day will show here.");
+            text(c, more, (APP_W - text_w(more)) / 2, 132, MUTED);
+        }
+    } else {
+        const int base = 172, tall = 84, cw = 40;
+        int top = 3600;                                     // a full bar is at least an hour, so a few minutes look like a few
+        for (int i = 0; i < 7; i++) if (w.d[i].secs > top) top = w.d[i].secs;
+        for (int i = 0; i < 7; i++) {
+            const HistDay *d = &w.d[i];
+            int x = 10 + i * cw, mid = x + cw / 2;
+            bool today = !week_back && i == w.begun - 1, begun = i < w.begun;
+            if (today) box(c, x + 1, 66, cw - 2, 126, VANILLA, 0);
+            const char *dn = es() ? dES[i] : dEN[i];
+            text(c, dn, mid - text_w(dn) / 2, base + 4, begun ? INK : MUTED);
+            if (today) { rect(c, mid - 9, base + 15, 18, 2, ACCENT); }
+            if (!begun) continue;                           // still to come: no bar, no number
+            int h = (int)((i64)d->secs * tall / top);
+            if (d->secs && h < 2) h = 2;
+            if (h) { rect(c, mid - 9, base - h, 18, h, today ? ACCENT : GOOD); hline(c, mid - 9, base - h, 18, LIGHTER(today ? ACCENT : GOOD)); }
+            if (!d->secs && d->day < M.s.hist_from) str_copy(b, "-", sizeof b);     // nobody was counting
+            else fmt_bar(d->secs, b, sizeof b);
+            text(c, b, mid - text_w(b) / 2, base - h - 11, d->secs ? INK : MUTED);
+        }
+        hline(c, 12, base, APP_W - 24, INK);
+        // the total, next to the week before
+        fmt_minutes(w.secs / 60, t1, sizeof t1);
+        snprintf(b, sizeof b, T("%s de enfoque", "%s of focus"), t1);
+        text(c, b, 12, 206, INK);
+        week_words(now, &w, b, sizeof b);
+        text_wrap(c, b, 12, 219, APP_W - 24, MUTED, 2);
+        // what got done, what did not, and the croquetas
+        const int n[] = { w.done, w.missed, w.coins };
+        const char *lab[] = { w.done == 1 ? T("hecha", "done") : T("hechas", "done"), w.missed == 1 ? T("no hecha", "not done") : T("no hechas", "not done"),
+                              w.coins == 1 ? T("croqueta", "croqueta") : "croquetas" };
+        for (int i = 0; i < 3; i++) {
+            int x = 8 + i * 96;
+            box(c, x, 246, 92, 32, CREAM, INK); hline(c, x + 2, 276, 88, SHADOW);
+            snprintf(b, sizeof b, "%d", n[i]);
+            int nw = text_w(b) + (i == 2 ? 11 : 0), nx = x + (92 - nw) / 2;
+            if (i == 2) { croqueta(nx, 253); nx += 11; }
+            text(c, b, nx, 252, INK);
+            text(c, lab[i], x + (92 - text_w(lab[i])) / 2, 264, MUTED);
+        }
+    }
+    // the streak is today's, whatever week you look at
+    draw_icon(spr_icon(IC_HUELLA), 12, 293);
+    snprintf(b, sizeof b, M.s.streak == 1 ? T("Racha actual: %d día", "Current streak: %d day") : T("Racha actual: %d días", "Current streak: %d days"), M.s.streak);
+    text(c, b, 30, 294, INK);
+    snprintf(b, sizeof b, M.s.best_streak == 1 ? T("Mejor racha: %d día", "Best streak: %d day") : T("Mejor racha: %d días", "Best streak: %d days"), M.s.best_streak);
+    text(c, b, 30, 307, MUTED);
+    text_wrap(c, T("Este resumen se queda en tu computadora.", "This summary stays on your computer."), 12, 362, 180, MUTED, 2);
+    corner_cat(w.secs || w.done ? EMO_CONTENTO : EMO_NEUTRAL);
+}
+
 bool app_frame(Canvas *c, const Input *in) {
     i64 now = plat_now();
     ui_begin(c, in);
@@ -1976,6 +2097,7 @@ bool app_frame(Canvas *c, const Input *in) {
     case S_BLOCK: block_screen(now); break;
     case S_SHOP: shop_screen(now); break;
     case S_FRIENDS: friends_screen(now); break;
+    case S_WEEK: week_screen(now); break;
     }
     (void)sc;
     if (msg[0] && (int32_t)(msg_until - plat_ticks()) > 0) {
@@ -2132,6 +2254,11 @@ void app_tick(void) {
     }
     coins_seen = M.s.coins;
     notice_tick(ms, now);
+    // a week ended: say it once, when you can see it and nothing else is being said
+    if (screen == S_HOME && plat_main_visible() && !(msg[0] && (int32_t)(msg_until - ms) > 0) && history_news(&M.s, now)) {
+        week_news = true; changed();
+        say(T("Ya está el resumen de tu semana pasada. Ábrelo arriba, en Semana.", "Last week's summary is ready. Open it up top, in Week."));
+    }
     if (dirty && ms - dirty_at > 800) app_save_now();
     bridge_tick(ms, now);
     update_tick(ms, now);

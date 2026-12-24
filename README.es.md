@@ -32,6 +32,10 @@ Cuando una tarea ya está contando, no se puede mover para más tarde.
 
 Unos 5 minutos antes de que llegue el gato sale un aviso, para que guardes tu partida o tu mensaje. En Ajustes lo puedes cambiar a 10 minutos o quitarlo. Al final de un descanso avisa 1 minuto antes.
 
+## Resumen semanal
+
+En Inicio, toca **Semana** (o tu racha) para ver tu enfoque de cada día, lo hecho y lo no hecho, las croquetas que ganaste con tareas y turnos, y cómo vas frente a la semana anterior. Puedes ver hasta 8 semanas atrás. Este resumen se queda en tu computadora.
+
 ## Gatos
 
 Misifus, Triki y Dami. Hay un cuarto personaje si aguantas una semana.
