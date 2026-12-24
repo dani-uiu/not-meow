@@ -32,7 +32,7 @@ Once a task is counting, you can't move it to later.
 
 ## Cats
 
-Misifus, Triki and Dami. There is a fourth one if you keep it up for a week.
+Misifus, Tiki and Dami. There is a fourth one if you keep it up for a week.
 
 ## Download
 

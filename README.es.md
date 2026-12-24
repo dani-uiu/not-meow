@@ -32,7 +32,7 @@ Cuando una tarea ya está contando, no se puede mover para más tarde.
 
 ## Gatos
 
-Misifus, Triki y Dami. Hay un cuarto personaje si aguantas una semana.
+Misifus, Tiki y Dami. Hay un cuarto personaje si aguantas una semana.
 
 ## Descarga
 

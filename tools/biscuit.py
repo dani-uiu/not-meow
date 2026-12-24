@@ -1,6 +1,6 @@
 # Biscuit: blanco de pelo semilargo, mancha color arena solo del lado izquierdo (derecho del gato), ojos azules,
 # cola esponjada clara. Desde los cuadros de Misifus, solo con la paleta.
-# Run: python3 tools/biscuit.py art art
+# Run: python3 tools/biscuit.py art/plantilla art
 import sys, json, glob, os
 import numpy as np
 from PIL import Image
@@ -100,7 +100,7 @@ def esponjar(out, tail, fur, role, a):
     o[hz] = P['blanco'] + (round(A * 170 / 255),)
     return o
 def main(src, dst):
-    meta = json.load(open(os.path.join(src, 'meta.json')))
+    meta = json.load(open(os.path.join(src, 'meta.json') if os.path.exists(os.path.join(src, 'meta.json')) else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'art', 'meta.json')))
     os.makedirs(dst, exist_ok=True)
     for f in sorted(glob.glob(os.path.join(src, 'misifus_*.png'))):
         name = os.path.basename(f)[8:-4]

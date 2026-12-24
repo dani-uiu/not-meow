@@ -1230,7 +1230,7 @@ static void settings_screen(i64 now) {
     // the cat
     label(12, y, T("Tu gato", "Your cat"), MUTED); y += 12;
     static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN, WHO_BISCUIT, WHO_LUNA };
-    static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan", "Biscuit" };
+    static const char *names[WHO_N] = { "Misifus", "Tiki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan", "Biscuit" };
     int cats = M.s.luna ? 10 : 9;
     for (int i = 0; i < cats; i++) {   // rows of six: the cell and its name under it
         int who = order[i], x = 12 + (i % 6) * 46, cy = y + (i / 6) * 64;
@@ -1509,7 +1509,7 @@ static void welcome_screen(i64 now) {
         y += wrap(12, y, APP_W - 24, T("Mientras tengas pendientes, el gato se echa encima de las apps y páginas que elijas. Cuando terminas, se va solo. Elige tu gato.",
                                        "While you have things to do, the cat lies on the apps and websites you pick. When you finish, it leaves by itself. Pick your cat."), MUTED, 5) + 8;
         static const int order[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN, WHO_BISCUIT, WHO_LUNA };
-        static const char *names[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan", "Biscuit" };
+        static const char *names[WHO_N] = { "Misifus", "Tiki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan", "Biscuit" };
         int cats = M.s.luna ? 10 : 9;
         for (int i = 0; i < cats; i++) {   // rows of six, like in Settings
             int who = order[i], x = 12 + (i % 6) * 46, cy = y + (i / 6) * 64;
@@ -1883,7 +1883,7 @@ static void shop_row(int it, int y, i64 now) {
         if (r == BUY_SHORT) { snprintf(msg2, sizeof msg2, T("Te faltan %d croquetas.", "You need %d more croquetas."), i->price - M.s.coins); say(msg2); return; }
         if (r == BUY_OK) {
             shop_wear(&M.s, it); changed();
-            static const char *cats[WHO_N] = { "Misifus", "Triki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan" };
+            static const char *cats[WHO_N] = { "Misifus", "Tiki", "Dami", "Luna", "Higgs", "Molly", "Felix", "Pulga", "Pan-Pan", "Biscuit" };
             if (item_is_bed(it)) snprintf(msg2, sizeof msg2, T("%s ya tiene dónde dormir.", "%s has a new bed."), cats[M.s.who]);
             else snprintf(msg2, sizeof msg2, T("%s ya lo trae puesto.", "%s is wearing it now."), cats[M.s.who]);
             say(msg2);

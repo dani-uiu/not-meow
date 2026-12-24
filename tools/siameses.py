@@ -1,5 +1,5 @@
 # Hace a Higgs (siamés punta roja) y Molly (siamés foca) desde los cuadros de Misifus.
-# Run: python3 tools/siameses.py art art
+# Run: python3 tools/siameses.py art/plantilla art
 import sys, json, glob, os
 import numpy as np
 from PIL import Image
@@ -99,7 +99,7 @@ def cuadro(fr, c, sentado):
     if 'rasgos' in c: put(face & np.isin(role, ['O', 'D']) & erode(solid, 1), c['rasgos'])
     return Image.fromarray(out)
 def main(src, dst):
-    meta = json.load(open(os.path.join(src, 'meta.json')))
+    meta = json.load(open(os.path.join(src, 'meta.json') if os.path.exists(os.path.join(src, 'meta.json')) else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'art', 'meta.json')))
     os.makedirs(dst, exist_ok=True)
     for f in sorted(glob.glob(os.path.join(src, 'misifus_*.png'))):
         name = os.path.basename(f)[8:-4]
