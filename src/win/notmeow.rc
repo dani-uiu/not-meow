@@ -16,7 +16,7 @@ BEGIN
       VALUE "ProductName", "Not Meow"
       VALUE "ProductVersion", "0.4.0"
       VALUE "OriginalFilename", "NotMeow.exe"
-      VALUE "LegalCopyright", "MIT License"
+      VALUE "LegalCopyright", "Copyright (c) 2026 dani-uiu. All rights reserved."
     END
   END
   BLOCK "VarFileInfo"

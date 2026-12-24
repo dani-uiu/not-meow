@@ -1497,7 +1497,7 @@ static void settings_screen(i64 now) {
         y += wrap(12, y, APP_W - 24, T("Para instalarlas sola, mueve Not Meow a la carpeta Aplicaciones.", "To install them by itself, move Not Meow to the Applications folder."), MUTED, 3) + 4;
 #endif
     }
-    snprintf(b, sizeof b, T("Not Meow %s · libre y gratis", "Not Meow %s · free and open source"), NM_VERSION);
+    snprintf(b, sizeof b, T("Not Meow %s · gratis", "Not Meow %s · free"), NM_VERSION);
     label(12, y, b, MUTED); y += 16;
     if (link_text(12, y, T("Ver otra vez la guía de inicio", "See the first steps again"))) { wel = 0; go(S_WELCOME); return; }
     y += 20;

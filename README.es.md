@@ -65,4 +65,6 @@ Las versiones nuevas se instalan solas: una vez al día la app le pregunta a Git
 
 ## Licencia
 
-MIT. La fuente de pixeles viene de Tomcoonery, y la librería de códigos QR es de Project Nayuki (MIT).
+Código disponible, no código abierto: puedes leerlo, compilarlo y modificarlo para ti, pero no compartir ni vender copias. Los términos completos están en [LICENSE](LICENSE) (en inglés). Las versiones hasta la 0.4.0 se publicaron con licencia MIT y la conservan.
+
+La fuente de pixeles viene de Tomcoonery, y la librería de códigos QR es de Project Nayuki (MIT).

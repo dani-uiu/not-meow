@@ -77,4 +77,6 @@ While the cat is lying down you can add websites but not remove them. Settings i
 
 ## License
 
-MIT. The pixel font comes from Tomcoonery, and the QR code library is Project Nayuki's (MIT).
+Source-available, not open source: you can read the code, build it and change it for yourself, but not share or sell copies. The full terms are in [LICENSE](LICENSE). Versions up to 0.4.0 were published under MIT and keep it.
+
+The pixel font comes from Tomcoonery, and the QR code library is Project Nayuki's (MIT).
