@@ -1,6 +1,6 @@
 // Checks for the groups server: node server/test.mjs
 import assert from 'node:assert/strict';
-import { route, payouts, isoWeek } from './worker.js';
+import { route, payouts, isoWeek, weekClosed } from './worker.js';
 import { localD1 } from './d1-local.mjs';
 
 const env = { DB: localD1() };
@@ -69,4 +69,52 @@ assert.equal((await call('DELETE', '/v1/members/me', beto.token)).ok, true);
 assert.equal((await call('GET', '/v1/members/me/groups', beto.token)).status, 401);
 view = await call('GET', `/v1/groups/${g.code}?week=2027-W02`, ana.token);
 assert.deepEqual(view.members.map(x => x.name), ['Ana b']);
+
+// late hours: a week takes them until Tuesday 14:00 UTC (24 h after it ended in every
+// time zone), and only from that same instant on can its bets be collected
+const CLOSE = Date.UTC(2027, 0, 26, 14);                // for 2027-W03, Monday 18 to Sunday 24
+const pair = async (minutesA, minutesB) => {            // two people who bet 50 each, with a goal of 60
+  now = Date.UTC(2027, 0, 20, 18);
+  const a = await call('POST', '/v1/members', null, { name: 'A' }), b = await call('POST', '/v1/members', null, { name: 'B' });
+  const { code } = await call('POST', '/v1/groups', a.token, { name: 'Dos' });
+  await call('POST', `/v1/groups/${code}/join`, b.token);
+  for (const [who, minutes] of [[a, minutesA], [b, minutesB]]) {
+    assert.equal((await call('POST', `/v1/groups/${code}/bets`, who.token, { week: '2027-W03', goal: 60, bet: 50 })).status, 201);
+    await call('POST', '/v1/hours', who.token, { week: '2027-W03', minutes });
+  }
+  return {
+    hours: (who, minutes) => call('POST', '/v1/hours', (who === 'a' ? a : b).token, { week: '2027-W03', minutes }),
+    claim: who => call('POST', `/v1/groups/${code}/claim`, (who === 'a' ? a : b).token, { week: '2027-W03' }),
+  };
+};
+
+// A met the goal and B's hours are late: A cannot collect before they can arrive
+let two = await pair(90, 0);
+now = Date.UTC(2027, 0, 25, 18);                        // Monday
+assert.deepEqual([(await two.claim('a')).status, (await two.claim('a')).error], [400, 'open']);
+assert.equal((await two.hours('b', 80)).status, 200);   // late, but in time: they count for both
+now = CLOSE;
+assert.deepEqual([(await two.claim('a')).payout, (await two.claim('b')).payout], [50, 50]);
+assert.deepEqual([(await two.claim('a')).payout, (await two.claim('b')).payout], [0, 0]);
+
+// too late: they are not taken, and what A collected stays all there is
+two = await pair(90, 0);
+now = CLOSE;
+assert.equal((await two.claim('a')).payout, 100);
+let late = await two.hours('b', 80);
+assert.deepEqual([late.status, late.error], [400, 'closed']);
+c = await two.claim('b');
+assert.deepEqual([c.payout, c.won], [0, false]);
+now += 30 * 86400e3;
+assert.equal((await two.hours('b', 80)).error, 'closed');
+
+// the exact instant: always one of the two, never both
+for (const [at, hours, claim] of [[CLOSE - 1, 200, 400], [CLOSE, 400, 200], [CLOSE + 1, 400, 200]]) {
+  two = await pair(90, 0);
+  now = at;
+  assert.equal(weekClosed('2027-W03', at), at >= CLOSE);
+  assert.deepEqual([(await two.hours('b', 80)).status, (await two.claim('a')).status], [hours, claim]);
+}
+assert.equal(weekClosed('2026-W53', Date.UTC(2027, 0, 5, 14) - 1), false);    // also across the new year
+assert.equal(weekClosed('2026-W53', Date.UTC(2027, 0, 5, 14)), true);
 console.log('server ok');

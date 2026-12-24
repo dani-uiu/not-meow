@@ -5,6 +5,10 @@ Friends screen shows: a name each person chooses, their cat and accessory, their
 streak, their focus minutes per week and their weekly bets. No tasks, no apps,
 no e-mail. `DELETE /v1/members/me` forgets a person completely.
 
+A week takes late focus minutes until 24 hours after it ended in every time zone
+(Tuesday 14:00 UTC). Only from that instant on can its bets be collected, and
+`POST /v1/hours` for it answers 400 `closed`, so everyone collects from the same numbers.
+
 ## Put it online (once)
 
 From this folder, with Node installed:

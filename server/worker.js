@@ -38,6 +38,13 @@ export function isoWeek(ms) {
 }
 const validWeek = w => /^\d{4}-W\d{2}$/.test(w || '');
 
+// A week stays open for late hours until 24 hours after it ended in every time zone
+// (14 hours of margin for those): Tuesday 14:00 UTC. Before that instant nobody can
+// collect; from it on no hours come in, so everyone collects from the same numbers.
+// Both routes ask this one function: bets would make croquetas if they ever overlapped.
+const ZONES = 14 * 3600e3, LATE = 24 * 3600e3;
+export const weekClosed = (week, now) => week < isoWeek(now - ZONES - LATE);
+
 // What a closed week's bets give back: each one who met their goal gets their bet
 // back plus a share of what the others lost, by the size of their bet. If nobody
 // met it, nobody gets anything back.
@@ -109,8 +116,9 @@ export async function route(req, env, now) {
     const r = await env.DB.prepare('SELECT g.code, g.name FROM groups g JOIN membership s ON s.code = g.code WHERE s.member = ? ORDER BY s.joined').bind(me.id).all();
     return json({ groups: r.results });
   }
-  if (p === '/v1/hours' && m === 'POST') {             // this week's focus minutes so far (only ever grows)
-    if (!validWeek(body.week) || body.week > isoWeek(now + 14 * 3600e3)) return fail(400, 'week');
+  if (p === '/v1/hours' && m === 'POST') {             // a week's focus minutes so far (only ever grows)
+    if (!validWeek(body.week) || body.week > isoWeek(now + ZONES)) return fail(400, 'week');
+    if (weekClosed(body.week, now)) return fail(400, 'closed');
     const minutes = int(body.minutes, 0, 7 * 24 * 60, 0);
     await env.DB.prepare('INSERT INTO hours (member, week, minutes) VALUES (?, ?, ?) ON CONFLICT (member, week) DO UPDATE SET minutes = MAX(minutes, excluded.minutes)')
       .bind(me.id, body.week, minutes).run();
@@ -163,7 +171,7 @@ export async function route(req, env, now) {
   }
   if (what === '/bets' && m === 'POST') {             // once a week, for the week that is running
     const week = body.week;
-    const nowWeeks = [isoWeek(now - 14 * 3600e3), isoWeek(now), isoWeek(now + 14 * 3600e3)];   // time zones
+    const nowWeeks = [isoWeek(now - ZONES), isoWeek(now), isoWeek(now + ZONES)];   // time zones
     if (!validWeek(week) || !nowWeeks.includes(week)) return fail(400, 'week');
     const bet = int(body.bet, BET_MIN, BET_MAX, BET_MIN), goal = int(body.goal, GOAL_MIN, GOAL_MAX, 60);
     const r = await env.DB.prepare('INSERT OR IGNORE INTO bets (code, member, week, goal, bet) VALUES (?, ?, ?, ?, ?)').bind(code, me.id, week, goal, bet).run();
@@ -172,7 +180,7 @@ export async function route(req, env, now) {
   }
   if (what === '/claim' && m === 'POST') {            // what a week that ended gave you, once
     const week = body.week;
-    if (!validWeek(week) || week >= isoWeek(now - 14 * 3600e3)) return fail(400, 'open');
+    if (!validWeek(week) || !weekClosed(week, now)) return fail(400, 'open');
     const mine = await env.DB.prepare('SELECT * FROM bets WHERE code = ? AND member = ? AND week = ?').bind(code, me.id, week).first();
     if (!mine) return json({ week, payout: 0, bet: 0, won: false, had_bet: false });
     const r = await env.DB.prepare(`SELECT b.member, b.goal, b.bet, COALESCE(h.minutes, 0) AS minutes FROM bets b
