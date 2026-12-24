@@ -18,13 +18,13 @@ PALETA = [
     ('niebla', 'B8B1BD'),      # sombra de patas; plateado; lila; barba de Luna
     # Cafés
     ('corteza', '524842'),     # rayas de atigrado café; puntas foca
-    ('tabby', '837365'),       # atigrado café oscuro (Triki)
+    ('tabby', '837365'),       # atigrado café oscuro (Tiki)
     ('arena', '9A8E7C'),       # atigrado café (Misifus)
     ('canela', '7E5440'),      # chocolate y canela
     ('leonado', 'D2AE8E'),     # leonado; hocico de Luna; patas de gato crema
     # Naranjas y cremas
     ('ladrillo', 'C46C36'),    # rayas de naranja; nariz ladrillo
-    ('naranja', 'E69046'),     # naranja (Triki); ojo cobre
+    ('naranja', 'E69046'),     # naranja (Tiki); ojo cobre
     ('durazno', 'EEA862'),     # naranja claro (Dami)
     ('crema', 'F5C993'),       # gato crema; panza naranja
     ('vainilla', 'FCE4C2'),    # crema claro; siamés cuerpo

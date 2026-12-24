@@ -40,7 +40,7 @@ On the home screen, press **Week** (or your streak) to see your focus for each d
 
 ## Cats
 
-Misifus, Triki and Dami. There is a fourth one if you keep it up for a week.
+Misifus, Tiki and Dami. There is a fourth one if you keep it up for a week.
 
 ## Download
 

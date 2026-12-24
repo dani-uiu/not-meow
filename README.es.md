@@ -40,7 +40,7 @@ En Inicio, toca **Semana** (o tu racha) para ver tu enfoque de cada día, lo hec
 
 ## Gatos
 
-Misifus, Triki y Dami. Hay un cuarto personaje si aguantas una semana.
+Misifus, Tiki y Dami. Hay un cuarto personaje si aguantas una semana.
 
 ## Descarga
 
