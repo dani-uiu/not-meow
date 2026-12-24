@@ -40,7 +40,9 @@ En Inicio, toca **Semana** (o tu racha) para ver tu enfoque de cada día, lo hec
 
 ## Gatos
 
-Misifus, Tiki y Dami. Hay un cuarto personaje si aguantas una semana.
+Hay nueve para elegir: Misifus, Tiki, Dami, Higgs, Molly, Felix, Pulga, Pan-Pan y Biscuit. Se cambia en Ajustes cuando quieras.
+
+Hay un personaje secreto, Luna: aparece si escribes el código Konami con la ventana de Not Meow abierta (↑ ↑ ↓ ↓ ← → ← → B A).
 
 ## Descarga
 

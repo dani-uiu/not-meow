@@ -40,7 +40,9 @@ On the home screen, press **Week** (or your streak) to see your focus for each d
 
 ## Cats
 
-Misifus, Tiki and Dami. There is a fourth one if you keep it up for a week.
+There are nine to choose from: Misifus, Tiki, Dami, Higgs, Molly, Felix, Pulga, Pan-Pan and Biscuit. Change yours in Settings whenever you like.
+
+There is a secret character, Luna, who shows up if you type the Konami code with the Not Meow window open (↑ ↑ ↓ ↓ ← → ← → B A).
 
 ## Download
 
