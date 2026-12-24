@@ -8,7 +8,7 @@
 const MAX_MEMBERS = 20;
 const BET_MIN = 10, BET_MAX = 100;
 const GOAL_MIN = 30, GOAL_MAX = 60 * 60;     // minutes in a week
-const CATS = ['misifus', 'triki', 'dami', 'luna', 'higgs', 'molly', 'felix', 'pulga', 'panpan'];
+const CATS = ['misifus', 'triki', 'dami', 'luna', 'higgs', 'molly', 'felix', 'pulga', 'panpan', 'biscuit'];
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 // ---- small pieces ----------------------------------------------------------------------

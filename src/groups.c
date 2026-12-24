@@ -1,11 +1,13 @@
 #include "groups.h"
 #include "json.h"
+#include "sprites.h"
 #include <stdio.h>
 #include <string.h>
 
-static const char *keys[] = { "misifus", "triki", "dami", "luna", "higgs", "molly", "felix", "pulga", "panpan" };
-int who_from_key(const char *k) { for (int i = 0; i < 9; i++) if (k && !strcmp(k, keys[i])) return i; return 0; }
-const char *who_key(int who) { return who >= 0 && who < 9 ? keys[who] : keys[0]; }
+static const char *keys[] = { "misifus", "triki", "dami", "luna", "higgs", "molly", "felix", "pulga", "panpan", "biscuit" };
+_Static_assert(sizeof keys / sizeof *keys == WHO_N, "one name per cat, as in the server (server/worker.js CATS)");
+int who_from_key(const char *k) { for (int i = 0; i < WHO_N; i++) if (k && !strcmp(k, keys[i])) return i; return 0; }
+const char *who_key(int who) { return who >= 0 && who < WHO_N ? keys[who] : keys[0]; }
 
 static int esc(char *out, int cap, const char *s) {       // a JSON string, quotes included
     int n = 0;
