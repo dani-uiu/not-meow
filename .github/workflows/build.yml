@@ -95,7 +95,7 @@ jobs:
         run: |
           $env:NOTMEOW_DIR = "$PWD\ci-self"
           $srv = Start-Process python -ArgumentList "tests/fake_canvas.py","8765" -PassThru -WindowStyle Hidden
-          Start-Sleep 2
+          for ($i = 0; $i -lt 40; $i++) { try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/calendar.ics | Out-Null; break } catch { Start-Sleep -Milliseconds 500 } }
           $p = Start-Process .\NotMeow.exe -ArgumentList "--selftest","http://127.0.0.1:8765" -PassThru -Wait
           Get-Content "$env:NOTMEOW_DIR\selftest.txt"
           Stop-Process $srv -ErrorAction SilentlyContinue
