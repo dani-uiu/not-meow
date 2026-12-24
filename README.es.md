@@ -28,6 +28,8 @@ Tener algo para dentro de dos días no quiere decir que lo vayas a hacer ahora, 
 - **En un bloque de trabajo**: un rato con varias tareas, por ejemplo entre semana de 4 a 7, en turnos de 50 minutos con descansos de 10. El gato tapa en los turnos de trabajo y te deja libre en los descansos. Un bloque cuenta aunque caiga fuera del horario de oficina, porque tú lo elegiste.
 - **Sin planear**: una entrega solo cuenta en sus últimas 12 horas (se cambia en Ajustes). Un bloque de enfoque cuenta todo su día.
 
+**Tareas que se repiten.** Al crear una tarea puedes marcar que se repite y elegir los días de la semana. Cada uno de esos días aparece una tarea normal; los días que no abriste la app no dejan nada atrasado. Si cuando la abres la hora de entrega ya pasó, o los minutos ya no caben antes de medianoche, ese día se salta. Una entrega que se quedó sin hacer sigue atrasada hasta que llega la siguiente, y entonces cuenta como no hecha. Para dejar de repetir una, ve a Ajustes: la tarea que ya está en tu lista se queda.
+
 Cuando una tarea ya está contando, no se puede mover para más tarde.
 
 Unos 5 minutos antes de que llegue el gato sale un aviso, para que guardes tu partida o tu mensaje. En Ajustes lo puedes cambiar a 10 minutos o quitarlo. Al final de un descanso avisa 1 minuto antes.

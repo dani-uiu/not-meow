@@ -500,6 +500,8 @@ static int wel, apps_back = S_SETTINGS;       // the first-run guide: which step
 enum { PLAN_NONE, PLAN_TIME, PLAN_BLOCK };
 typedef struct { int mode, day, block; char clock[8]; } Plan;
 static Plan np;                                // the plan on the new task screen and the plan screen
+static bool nt_repeat; static int nt_days;     // the new task repeats, and on which days
+static int rep_back = S_SETTINGS;              // where Back on the repeating tasks goes
 static bool nt_keep;                           // coming back to the new task screen: keep what was typed
 // the block editor
 static struct { int id, once, days, day, work, rest; char name[40], start[8], end[8]; bool pick[TASKS_MAX]; int back; } bz;
@@ -525,7 +527,7 @@ static void go(int s) {
     screen = s; ui.scroll = 0; ui.focus = ui.focus_next = 0; confirm_delete = 0;
     if (s == S_NEW && !nt_keep) {
         memset(&nt, 0, sizeof nt); nt.kind = KIND_DELIVER; nt.free = FREE_FILE; nt.minutes = 25; nt.wait = 30; nt.day = 1;
-        strcpy(nt.clock, "23:59");
+        strcpy(nt.clock, "23:59"); nt_repeat = false; nt_days = 0x3E;
         plan_load(0, plat_now());
     }
     nt_keep = false;
@@ -571,6 +573,7 @@ static void back_button(void) {
     if (button(6, 7, w, 18, "", B_QUIET) || ui.in->key == KEY_ESC) {
         if (screen == S_PLAN) go(S_TASK);
         else if (screen == S_BLOCK) { if (bz.back == S_NEW) nt_keep = true; go(bz.back); }
+        else if (screen == S_REPEATS) go(rep_back);
         else go(S_HOME);
     }
     // a small pixel arrow, then the word
@@ -600,24 +603,44 @@ static void corner_cat(int emo) {
 // ---- planning: when you do a task, and work blocks ----------------------------------
 static const char *block_title(const Block *b) { return b->name[0] ? b->name : T("Bloque sin nombre", "Unnamed block"); }
 static void fmt_end(int mins, char *out) { if (mins >= 1440) strcpy(out, "24:00"); else fmt_clock(mins, out); }
-static void block_words(const Block *b, i64 now, char *out, int cap) {
+// Days of the week in words, as they go inside a sentence (each day's bit as in Block.days).
+static void days_words(int days, char *out, int cap) {
     static const char *dES[] = { "dom", "lun", "mar", "mié", "jue", "vie", "sáb" }, *dEN[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
-    char days[96] = "";
-    if (b->date) fmt_day(time_of(b->date / 10000, b->date / 100 % 100, b->date % 100, 12, 0, 0), now, days, sizeof days);
-    else if (b->days == 0x7F) str_copy(days, T("Todos los días", "Every day"), sizeof days);
-    else if (b->days == 0x3E) str_copy(days, T("Entre semana", "Weekdays"), sizeof days);
-    else if (b->days == 0x41) str_copy(days, T("Fines de semana", "Weekends"), sizeof days);
+    char w[96] = "";
+    if (days == 0x7F) str_copy(w, T("todos los días", "every day"), sizeof w);
+    else if (days == 0x3E) str_copy(w, T("entre semana", "weekdays"), sizeof w);
+    else if (days == 0x41) str_copy(w, T("fines de semana", "weekends"), sizeof w);
     else {
         int total = 0, n = 0;
-        for (int i = 0; i < 7; i++) total += (b->days >> i) & 1;
+        for (int i = 0; i < 7; i++) total += (days >> i) & 1;
         for (int k = 1; k <= 7; k++) {
             int i = k % 7;
-            if (!((b->days >> i) & 1)) continue;
-            if (n++) strcat(days, n == total ? T(" y ", " and ") : ", ");
-            strcat(days, es() ? dES[i] : dEN[i]);
+            if (!((days >> i) & 1)) continue;
+            if (n++) strcat(w, n == total ? T(" y ", " and ") : ", ");
+            strcat(w, es() ? dES[i] : dEN[i]);
         }
-        if (!total) str_copy(days, T("Ningún día", "No day"), sizeof days);
+        if (!total) str_copy(w, T("ningún día", "no day"), sizeof w);
     }
+    str_copy(out, w, (size_t)cap);
+}
+// The seven day buttons, Monday first: each one w wide, step apart.
+static void day_buttons(int x0, int y, int w, int step, int *days) {
+    static const char *lES[] = { "D", "L", "M", "M", "J", "V", "S" }, *lEN[] = { "S", "M", "T", "W", "T", "F", "S" };
+    for (int k = 0; k < 7; k++) {
+        int i = (k + 1) % 7, x = x0 + k * step;
+        bool on = (*days >> i) & 1, over = hit(x, y, w, 15);
+        if (over) ui.hand = true;
+        box(ui.c, x, y - ui.scroll, w, 15, on ? INK : over ? WHITE : CREAM, INK);
+        if (!on) rect(ui.c, x + 1, y - ui.scroll + 12, w - 2, 2, SHADOW);
+        const char *l = es() ? lES[i] : lEN[i];
+        text(ui.c, l, x + (w - text_w(l)) / 2, y - ui.scroll + 3, on ? CREAM : INK);
+        if (over && ui.in->pressed) *days ^= 1 << i;
+    }
+}
+static void block_words(const Block *b, i64 now, char *out, int cap) {
+    char days[96];
+    if (b->date) fmt_day(time_of(b->date / 10000, b->date / 100 % 100, b->date % 100, 12, 0, 0), now, days, sizeof days);
+    else days_words(b->days, days, sizeof days);
     if (days[0] >= 'a' && days[0] <= 'z') days[0] = (char)(days[0] - 32);
     char a[8], z[8]; fmt_clock(b->start, a); fmt_end(b->end, z);
     if (b->rest > 0) snprintf(out, (size_t)cap, T("%s, %s a %s · %d min y %d de descanso", "%s, %s to %s · %d min, %d off"), days, a, z, b->work, b->rest);
@@ -983,6 +1006,14 @@ static void task_screen(i64 now) {
         if (can && link_text(APP_W - 12 - text_w(lab), y, lab)) { go(S_PLAN); return; }
         y += h + 6;
     } else y += 4;
+    const Repeat *rule = repeat_find(&M, t->repeat);
+    if (rule) {
+        const char *lab = T("Ver", "See");
+        days_words(rule->days, w, sizeof w); snprintf(b, sizeof b, T("Se repite: %s.", "Repeats: %s."), w);
+        int h = wrap(12, y, APP_W - 34 - text_w(lab), b, MUTED, 2);
+        if (link_text(APP_W - 12 - text_w(lab), y, lab)) { rep_back = S_TASK; go(S_REPEATS); return; }
+        y += h + 6;
+    }
     {
         bool late = t->state == ST_PENDING && t->kind == KIND_DELIVER && t->due < now;
         corner_cat(t->state == ST_DONE ? EMO_CONTENTO : t->timer_started ? EMO_SUENO : late ? EMO_MOLESTO : EMO_NEUTRAL);
@@ -1068,7 +1099,7 @@ static void task_screen(i64 now) {
     }
     // giving up on a task
     int by = APP_H - 30;
-    bool fresh = now - t->created < 600;
+    bool fresh = !t->by_rule && now - t->created < 600;
     if (confirm_delete == t->id && !fresh && task_counts(&M, t, now)) {
         int left = wait_left(give_since);
         if (left > 0) { wait_words(APP_H - 50, 200, left); return; }   // the cat sits to its right
@@ -1088,6 +1119,34 @@ static i64 nt_due(i64 now) {
     if (mins >= 1440) mins = 1439;
     return time_of(w.y, w.mo, w.d, mins / 60, mins % 60, 0);
 }
+// A task that repeats: the rule, and today's task when today is one of its days.
+static const char *repeat_save(const Task *plan, i64 now) {
+    if (M.n >= TASKS_MAX) return T("Ya tienes demasiadas tareas.", "You have too many tasks.");
+    Repeat r; memset(&r, 0, sizeof r);
+    str_copy(r.title, nt.title, sizeof r.title);
+    r.kind = nt.kind; r.free = nt.kind == KIND_TIME ? FREE_TIMER : nt.free; r.minutes = nt.minutes;
+    int due = parse_hhmm(nt.clock), at = parse_hhmm(np.clock);
+    r.due = due < 0 || due > 1439 ? 1439 : due;
+    if (nt.kind == KIND_DELIVER && nt.free != FREE_WITNESS) str_copy(r.path, nt.path, sizeof r.path);
+    r.witness = nt.witness; r.witness_wait = nt.wait;
+    r.plan = !plan->plan_at ? -1 : at > 1439 ? 1439 : at; r.block = plan->block;
+    r.days = nt_days;
+    Repeat *k = repeat_add(&M, &r);
+    if (!k) return T("Ya tienes demasiadas tareas que se repiten.", "You have too many repeating tasks.");
+    Task *t = repeat_make(&M, k, now);
+    if (t) { t->by_rule = false; say(T("Listo, se repite. La primera es hoy.", "Done, it repeats. The first one is today.")); }
+    else {
+        char d[48], b[160]; fmt_day(repeat_next(k, now), now, d, sizeof d);
+        snprintf(b, sizeof b, T("Listo, se repite. La primera llega %s.", "Done, it repeats. The first one arrives %s."), d); say(b);
+    }
+    return 0;
+}
+// "It repeats", or why it cannot.
+static void repeat_toggle(int y, bool can) {
+    if (can) toggle(12, y, T("Se repite cada semana", "Repeats every week"), &nt_repeat);
+    else label(12, y + 1, nt.source[0] ? T("Viene del calendario: no se repite.", "It comes from the calendar: it does not repeat.")
+                                       : T("Las de Canvas llegan solas: no se repiten.", "Canvas ones arrive by themselves: they do not repeat."), MUTED);
+}
 enum { P_FILE = 1, P_REPO, P_APP };
 static void new_screen(i64 now) {
     title_bar(T("Nueva tarea", "New task"));
@@ -1100,21 +1159,25 @@ static void new_screen(i64 now) {
     if (M.s.ical_url[0] && link_text(APP_W - 12 - text_w(T("Del calendario", "From calendar")), y + 3, T("Del calendario", "From calendar"))) { go(S_CAL); return; }
     y += 22;
     char b[160];
+    bool can = !nt.source[0] && (nt.kind == KIND_TIME || nt.free != FREE_CANVAS), rep = can && nt_repeat;
     if (nt.kind == KIND_TIME) {
-        label(12, y, T("Cuánto tiempo", "How long"), MUTED); label(160, y, T("Qué día", "Which day"), MUTED); y += 12;
+        label(12, y, T("Cuánto tiempo", "How long"), MUTED); if (!rep) label(160, y, T("Qué día", "Which day"), MUTED); y += 12;
         snprintf(b, sizeof b, "%d min", nt.minutes);
         stepper(12, y, 130, b, &nt.minutes, 5, 240, 5);
         const char *days[] = { T("Hoy", "Today"), T("Mañana", "Tomorrow") };
-        int d = nt.day > 1 ? 1 : nt.day; if (chips(160, y, days, 2, &d)) nt.day = d;
+        int d = nt.day > 1 ? 1 : nt.day; if (!rep) chips(160, y, days, 2, &d);
         nt.day = d;
-        y += 26;
+        y += 24;
+        repeat_toggle(y, can); y += 18;
+        if (rep) { day_buttons(12, y, 30, 34, &nt_days); y += 22; }
         wrap(12, y, APP_W - 24, T("Te liberas con el timer: cuando termines los minutos, el gato se va.", "You get free with the timer: once the minutes are up, the cat leaves."), MUTED, 3);
     } else {
-        label(12, y, T("Día de entrega", "Due day"), MUTED); label(190, y, T("Hora", "Time"), MUTED); y += 12;
+        label(12, y, rep ? T("Días de entrega", "Due days") : T("Día de entrega", "Due day"), MUTED); label(190, y, T("Hora", "Time"), MUTED); y += 12;
         char d[48]; fmt_day(day_start_of(now) + (i64)nt.day * 86400 + 43200, now, d, sizeof d);
-        stepper(12, y, 170, d, &nt.day, 0, 120, 1);
+        if (rep) day_buttons(12, y, 23, 24, &nt_days); else stepper(12, y, 170, d, &nt.day, 0, 120, 1);
         field(11, 190, y, 60, nt.clock, sizeof nt.clock, "23:59", false);
-        y += 24;
+        y += 21;
+        repeat_toggle(y, can); y += 17;
         label(12, y, T("Cómo te liberas", "How you get free"), MUTED); y += 12;
         const char *frees[] = { T("Archivo", "File"), "Canvas", "Commit", T("Testigo", "Witness") };
         int f = nt.free - 1; if (f < 0) f = 0;
@@ -1147,20 +1210,24 @@ static void new_screen(i64 now) {
             }
         }
     }
-    plan_widget(APP_H - 126, &np, now, nt.kind, nt.kind == KIND_TIME ? nt.day : -1);
+    plan_widget(APP_H - 126, &np, now, nt.kind, rep ? 0 : nt.kind == KIND_TIME ? nt.day : -1);
     if (screen != S_NEW) return;
     if (button(12, APP_H - 30, 120, 20, T("Guardar", "Save"), B_MAIN)) {
         const char *err = 0;
         i64 c = 0, item = 0; int lk = CL_NONE;
         Task probe; memset(&probe, 0, sizeof probe);
+        int day = nt.day; if (rep) nt.day = 0;     // the hours are compared on the same day
         probe.kind = nt.kind; probe.due = nt.kind == KIND_TIME ? day_start_of(now) + (i64)nt.day * 86400 + 43200 : nt_due(now);
+        nt.day = day;
         if (!nt.title[0]) err = T("Ponle un nombre.", "Give it a name.");
         else if (nt.kind == KIND_DELIVER && parse_hhmm(nt.clock) < 0) err = T("La hora no se entiende. Usa algo como 23:59.", "That time is not valid. Use something like 23:59.");
         else if (nt.kind == KIND_DELIVER && (nt.free == FREE_FILE || nt.free == FREE_COMMIT) && !nt.path[0]) err = nt.free == FREE_FILE ? T("Elige el archivo.", "Choose the file.") : T("Elige la carpeta.", "Choose the folder.");
         else if (nt.kind == KIND_DELIVER && nt.free == FREE_CANVAS && (lk = canvas_parse_link(nt.link, &c, &item)) == CL_NONE) err = T("Ese enlace no es de una tarea de Canvas.", "That link is not a Canvas assignment.");
         else if (nt.kind == KIND_DELIVER && nt.free == FREE_WITNESS && !M.s.witnesses) err = T("Agrega un testigo primero.", "Add a witness first.");
-        else if (nt.kind == KIND_DELIVER && nt_due(now) < now) err = T("Esa hora ya pasó.", "That time has already passed.");
+        else if (rep && !nt_days) err = T("Elige al menos un día.", "Pick at least one day.");
+        else if (!rep && nt.kind == KIND_DELIVER && nt_due(now) < now) err = T("Esa hora ya pasó.", "That time has already passed.");
         else err = plan_apply(&probe, &np, now);
+        if (!err && rep && !(err = repeat_save(&probe, now))) { changed(); go(S_HOME); return; }
         if (err) say(err);
         else {
             Task *t = task_add(&M);
@@ -1318,6 +1385,22 @@ static void settings_screen(i64 now) {
     }
     if (M.s.blocks < BLOCKS_MAX && button(12, y, 110, 18, T("Nuevo bloque", "New block"), B_PLAIN)) { block_load(0, S_SETTINGS); go(S_BLOCK); return; }
     y += 28;
+    // tasks that repeat
+    hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
+    label(12, y, T("Tareas que se repiten", "Repeating tasks"), MUTED); y += 14;
+    if (!M.repeats) y += wrap(12, y, APP_W - 24, T("Al crear una tarea puedes hacer que se repita los días que elijas.", "When you make a task you can have it repeat on the days you pick."), INK, 3) + 10;
+    else {
+        enum { SHOW = 3 };
+        for (int i = 0; i < M.repeats && i < SHOW; i++) {
+            char tb[200], dw[96]; days_words(M.repeat[i].days, dw, sizeof dw);
+            if (dw[0] >= 'a' && dw[0] <= 'z') dw[0] = (char)(dw[0] - 32);
+            label(16, y, text_fit(M.repeat[i].title, APP_W - 28, tb, sizeof tb), INK); y += 12;
+            label(16, y, dw, MUTED); y += 16;
+        }
+        if (M.repeats > SHOW) { snprintf(b, sizeof b, T("y %d más", "and %d more"), M.repeats - SHOW); label(16, y, b, MUTED); y += 14; }
+        if (button(12, y, 150, 18, T("Ver o dejar de repetir", "See or stop repeating"), B_PLAIN)) { rep_back = S_SETTINGS; go(S_REPEATS); return; }
+        y += 28;
+    }
     if (locked) { y += wrap(12, y, APP_W - 24, T("Mientras el gato está echado no puedes quitar apps, testigos ni acortar el horario de oficina.", "While the cat is lying down you cannot remove apps or witnesses or shorten office hours."), ACCENT, 3) + 4; }
     // apps
     hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
@@ -1365,13 +1448,11 @@ static void settings_screen(i64 now) {
     label(12, y, T("Testigos", "Witnesses"), MUTED); y += 14;
     for (int i = 0; i < M.s.witnesses; i++) {
         label(16, y, M.s.witness[i].name, INK);
-        bool used = false;
+        bool used = false, by_rule = false;
+        for (int k = 0; k < M.repeats; k++) if (M.repeat[k].free == FREE_WITNESS && M.repeat[k].witness == i) by_rule = true;
         for (int k = 0; k < M.n; k++) if (M.t[k].state == ST_PENDING && M.t[k].free == FREE_WITNESS && M.t[k].witness == i) used = true;
-        if (!locked && !used && link_text(APP_W - 52, y, T("Quitar", "Remove"))) {
-            memmove(&M.s.witness[i], &M.s.witness[i + 1], sizeof(Witness) * (size_t)(M.s.witnesses - i - 1)); M.s.witnesses--;
-            for (int k = 0; k < M.n; k++) if (M.t[k].witness > i) M.t[k].witness--;
-            changed(); i--;
-        }
+        if (by_rule) { const char *u = T("en una que se repite", "in a repeating task"); label(APP_W - 12 - text_w(u), y, u, MUTED); }
+        else if (!locked && !used && link_text(APP_W - 52, y, T("Quitar", "Remove"))) { witness_remove(&M, i); changed(); i--; }
         y += 14;
     }
     if (M.s.witnesses < WITNESS_MAX && button(12, y, 120, 18, T("Agregar testigo", "Add a witness"), B_PLAIN)) go(S_WITNESS);
@@ -1422,6 +1503,46 @@ static void settings_screen(i64 now) {
     y += 20;
     content_h = y;
     int s = ui.scroll; ui.scroll = 0; paper(ui.c, 0, 38); title_bar(T("Ajustes", "Settings")); ui.scroll = s;
+}
+
+// The tasks that repeat, and how to stop one. Also while the cat covers: today's stays.
+static void repeats_screen(i64 now) {
+    if (over_area(0, 32, APP_W, APP_H - 32)) ui.scroll -= ui.in->wheel;
+    if (ui.scroll > content_h - APP_H + 10) ui.scroll = content_h - APP_H + 10;
+    if (ui.scroll < 0) ui.scroll = 0;
+    int y = 40;
+    char b[300], w[96], tb[200], clk[8];
+    if (!M.repeats) y += wrap(12, y, APP_W - 24, T("Ninguna tarea se repite. Al crear una puedes hacer que se repita los días que elijas.", "No task repeats. When you make one you can have it repeat on the days you pick."), MUTED, 3);
+    else y += wrap(12, y, APP_W - 24, T("Cada una crea una tarea normal los días que le tocan. Si dejas de repetirla, la tarea que ya está en tu lista se queda.", "Each one makes an ordinary task on its days. If you stop it, the task already on your list stays."), MUTED, 4) + 6;
+    int stop = 0;
+    for (int i = 0; i < M.repeats; i++) {
+        const Repeat *r = &M.repeat[i];
+        hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 7;
+        label(12, y, text_fit(r->title[0] ? r->title : T("(sin título)", "(untitled)"), APP_W - 24, tb, sizeof tb), INK); y += 12;
+        days_words(r->days, w, sizeof w);
+        if (w[0] >= 'a' && w[0] <= 'z') w[0] = (char)(w[0] - 32);
+        if (r->kind == KIND_TIME) snprintf(b, sizeof b, "%s · %d min", w, r->minutes);
+        else { fmt_clock(r->due, clk); snprintf(b, sizeof b, T("%s · entrega a las %s · %s", "%s · due at %s · %s"), w, clk, free_name(r->free)); }
+        y += wrap(12, y, APP_W - 24, b, MUTED, 3);
+        const Block *bk = block_find(&M.s, r->block);
+        fmt_day(repeat_next(r, now), now, w, sizeof w);
+        int at = snprintf(b, sizeof b, T("La siguiente llega %s", "The next one arrives %s"), w);
+        if (bk) snprintf(b + at, sizeof b - (size_t)at, T(" · en el bloque %s", " · in the block %s"), block_title(bk));
+        else if (r->plan >= 0) { fmt_clock(r->plan, clk); snprintf(b + at, sizeof b - (size_t)at, T(" · la haces a las %s", " · doing it at %s"), clk); }
+        y += wrap(12, y, APP_W - 24, b, MUTED, 3) + 3;
+        bool sure = confirm_delete == r->id, seen_ = y - ui.scroll >= 38;    // not through the band on top
+        const char *lab = sure ? T("Toca otra vez para dejar de repetirla", "Tap again to stop repeating it") : T("Dejar de repetir", "Stop repeating");
+        if (seen_ && (sure ? button(12, y, 220, 18, lab, B_DANGER) : link_text(12, y + 4, lab))) { if (sure) stop = r->id; else confirm_delete = r->id; }
+        y += 26;
+    }
+    if (stop) {
+        bool left = false;
+        for (int i = 0; i < M.n; i++) left |= M.t[i].repeat == stop && M.t[i].state == ST_PENDING;
+        repeat_remove(&M, stop); confirm_delete = 0; changed();
+        say(left ? T("Ya no se repite. La que está en tu lista sigue pendiente.", "It no longer repeats. The one on your list is still to do.") : T("Ya no se repite.", "It no longer repeats."));
+    }
+    content_h = y;
+    int s = ui.scroll; ui.scroll = 0; paper(ui.c, 0, 38); title_bar(T("Tareas que se repiten", "Repeating tasks")); ui.scroll = s;
 }
 
 static void apps_screen(void) {
@@ -1659,19 +1780,8 @@ static void block_screen(i64 now) {
     label(12, y, T("Cuándo", "When"), MUTED); y += 12;
     const char *how[] = { T("Cada semana", "Every week"), T("Una vez", "Just once") };
     chips(12, y, how, 2, &bz.once); y += 20;
-    if (!bz.once) {
-        static const char *lES[] = { "D", "L", "M", "M", "J", "V", "S" }, *lEN[] = { "S", "M", "T", "W", "T", "F", "S" };
-        for (int k = 0; k < 7; k++) {
-            int i = (k + 1) % 7, x = 12 + k * 34;
-            bool on = (bz.days >> i) & 1, over = hit(x, y, 30, 15);
-            if (over) ui.hand = true;
-            box(ui.c, x, y - ui.scroll, 30, 15, on ? INK : over ? WHITE : CREAM, INK);
-            if (!on) rect(ui.c, x + 1, y - ui.scroll + 12, 28, 2, SHADOW);
-            const char *l = es() ? lES[i] : lEN[i];
-            text(ui.c, l, x + (30 - text_w(l)) / 2, y - ui.scroll + 3, on ? CREAM : INK);
-            if (over && ui.in->pressed) bz.days ^= 1 << i;
-        }
-    } else {
+    if (!bz.once) day_buttons(12, y, 30, 34, &bz.days);
+    else {
         char d[48]; fmt_day(day_start_of(now) + (i64)bz.day * 86400 + 43200, now, d, sizeof d);
         stepper(12, y, 170, d, &bz.day, 0, 120, 1);
     }
@@ -2095,6 +2205,7 @@ bool app_frame(Canvas *c, const Input *in) {
     case S_WELCOME: welcome_screen(now); break;
     case S_PLAN: plan_screen(now); break;
     case S_BLOCK: block_screen(now); break;
+    case S_REPEATS: repeats_screen(now); break;
     case S_SHOP: shop_screen(now); break;
     case S_FRIENDS: friends_screen(now); break;
     case S_WEEK: week_screen(now); break;
@@ -2123,6 +2234,12 @@ void app_debug_witness(const char *name) { go(S_WITNESS); str_copy(wz.name, name
 Model *app_debug_model(void) { return &M; }
 void app_debug_welcome(int step) { go(S_WELCOME); wel = step; }
 void app_debug_block(int id) { block_load(id, S_SETTINGS); go(S_BLOCK); }
+// For the pictures: the new task form filled in, with a plan mode (PLAN_*).
+void app_debug_new(const char *title, int kind, int free_, int days, int plan) {
+    go(S_NEW); str_copy(nt.title, title, sizeof nt.title);
+    nt.kind = kind; nt.free = free_; nt_repeat = days != 0; if (days) nt_days = days;
+    np.mode = plan;
+}
 void app_debug_calendar(const char *ics, i64 now) {
     ncal = ical_events(ics, now, now + 14 * 86400, cal, 80); cal_at = plat_ticks();
     screen = S_CAL; ui.scroll = 0;
@@ -2222,10 +2339,12 @@ void app_tick(void) {
     int before = 0; for (int i = 0; i < M.n; i++) before += M.t[i].state == ST_PENDING;
     tick_rules(&M, now);                                // closes the day that ended, too
     coins_turns(&M, now);
-    if (ms - last_local > 10000) {
+    bool rep = repeats_due(&M, now);                    // files first: one saved in time is done, not replaced
+    if (rep || ms - last_local > 10000) {
         last_local = ms;
         for (int i = 0; i < M.n; i++) if (M.t[i].free == FREE_FILE || M.t[i].free == FREE_COMMIT) check_local(&M.t[i], now);
     }
+    if (rep && repeat_tick(&M, now)) changed();
     if (canvas_ready()) {
         if (M.s.canvas_import && ms - last_planner > 30 * 60000) { last_planner = ms; enqueue(JOB_PLANNER, 0); }
         if (ms - last_sub_round > 3 * 60000) {

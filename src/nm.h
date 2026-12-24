@@ -34,7 +34,24 @@ typedef struct {
     char source[96];           // "canvas:123:456", "ical:<uid>@<yyyymmdd>" or ""
     i64 plan_at;               // when you plan to do it; 0: not planned
     int block;                 // the work block it belongs to (its id); 0: none
+    int repeat;                // the rule it belongs to (Repeat.id); 0: it does not repeat
+    bool by_rule;              // the rule made it, not you just now: it cannot be deleted as a mistake
 } Task;
+
+// A task that repeats on some days of the week: what each day's task is like (repeat.h).
+#define REPEATS_MAX 20
+typedef struct {
+    int id;
+    char title[TITLE_MAX];
+    int kind, free;            // KIND_*, FREE_* (never FREE_CANVAS: those arrive by themselves)
+    int minutes;               // KIND_TIME
+    int due;                   // KIND_DELIVER: minutes after midnight
+    char path[PATH_MAX_NM];
+    int witness, witness_wait;
+    int plan, block;           // when you do it: minutes after midnight (-1: no hour), or a block's id (0: none)
+    int days;                  // bit 0 Sunday ... bit 6 Saturday, like Block.days
+    int last;                  // yyyymmdd of the last day it took care of
+} Repeat;
 
 // A work block: a stretch of time with some tasks in it. It works in turns:
 // work minutes, then a break, then work again. The cat covers in the work turns
@@ -117,6 +134,7 @@ typedef struct {
     Settings s;
     Task t[TASKS_MAX]; int n;
     int next_id;
+    Repeat repeat[REPEATS_MAX]; int repeats;
 } Model;
 
 // ---- time ------------------------------------------------------------------
@@ -142,6 +160,7 @@ bool block_ahead(const Block *b, i64 from, i64 to);
 Block *block_find(const Settings *s, int id);
 Block *block_add(Settings *s);                              // zeroed, with an id; null when full
 void block_remove(Model *m, int id);                        // its tasks go back to unplanned
+void witness_remove(Model *m, int i);                       // the ones after it move down, also where they are used
 // A block that is in a work turn now with something pending in it (null: none).
 const Block *block_working(const Model *m, i64 now);
 // A block that is in a break now with something still pending in it (null: none).

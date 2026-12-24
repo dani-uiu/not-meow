@@ -28,6 +28,8 @@ Having something due in two days doesn't mean you'll do it now, so you choose wh
 - **In a work block**: a stretch of time with several tasks in it, like weekdays from 4 to 7, in turns of 50 minutes with 10-minute breaks. The cat covers in the work turns and leaves you alone in the breaks. A block works even outside office hours, since you chose it.
 - **Not planned**: a delivery only counts in its last 12 hours (you can change that in Settings). A focus block counts all of its day.
 
+**Repeating tasks.** When you make a task you can have it repeat and pick the days of the week. On each of those days an ordinary task appears; days you did not open the app leave nothing late behind. If the due time has already passed when you open it, or the minutes no longer fit before midnight, that day is skipped. A delivery you did not do stays late until the next one arrives, and then it counts as not done. To stop one, go to Settings: the task already on your list stays.
+
 Once a task is counting, you can't move it to later.
 
 About 5 minutes before the cat comes you get a notification, so you can save your game or your message. In Settings you can make it 10 minutes or turn it off. At the end of a break it tells you 1 minute before.

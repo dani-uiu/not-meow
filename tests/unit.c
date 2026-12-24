@@ -12,6 +12,7 @@
 #include "../src/shop.h"
 #include "../src/notice.h"
 #include "../src/history.h"
+#include "../src/repeat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1041,9 +1042,150 @@ static void test_history(void) {
     CHECK(m.s.hist[1].secs == 25 * 3600 && m.s.hist[1].done == 0 && m.s.hist[1].missed == 9999 && m.s.hist[1].coins == 5);
 }
 
+// Tasks that repeat.
+static Repeat rule_of(int kind, int days) {
+    Repeat r; memset(&r, 0, sizeof r);
+    str_copy(r.title, "Estudiar", sizeof r.title);
+    r.kind = kind; r.free = kind == KIND_TIME ? FREE_TIMER : FREE_FILE; r.minutes = 25; r.due = 18 * 60;
+    str_copy(r.path, "C:\\a\\b.txt", sizeof r.path); r.witness_wait = 30; r.plan = -1; r.days = days;
+    return r;
+}
+static int copies(const Model *m, int id, int state) {
+    int n = 0;
+    for (int i = 0; i < m->n; i++) n += m->t[i].repeat == id && (state < 0 || m->t[i].state == state);
+    return n;
+}
+static void test_repeat(void) {
+    static Model m; Repeat r; Task *t;
+    // Jan 11, 2027 is a Monday
+    model_defaults(&m); m.s.last_day = 20270110;
+    r = rule_of(KIND_TIME, 0x3E); int id = repeat_add(&m, &r)->id;
+    CHECK(id == 1 && !repeats_due(&m, at(2027, 1, 10, 23, 59)) && !repeat_tick(&m, at(2027, 1, 10, 23, 59)) && !m.n);   // Sunday
+    CHECK(day_key(repeat_next(&m.repeat[0], at(2027, 1, 10, 9, 0))) == 20270111);
+    CHECK(repeat_tick(&m, at(2027, 1, 11, 0, 0)) && m.n == 1);
+    t = &m.t[0];
+    CHECK(t->state == ST_PENDING && t->kind == KIND_TIME && t->free == FREE_TIMER && t->minutes == 25 && t->by_rule && t->repeat == id && day_key(t->due) == 20270111 && !t->plan_at && !t->block);
+    CHECK(day_key(repeat_next(&m.repeat[0], at(2027, 1, 11, 9, 0))) == 20270112);
+    CHECK(!repeat_tick(&m, at(2027, 1, 11, 9, 0)) && m.n == 1);
+    reload(&m); CHECK(m.repeats == 1 && m.t[0].repeat == id && m.t[0].by_rule && !repeat_tick(&m, at(2027, 1, 11, 9, 0)) && m.n == 1);
+    task_remove(&m, m.t[0].id); reload(&m);                                   // deleted: it does not come back
+    CHECK(!repeat_tick(&m, at(2027, 1, 11, 20, 0)) && !m.n);
+    CHECK(repeat_tick(&m, at(2027, 1, 12, 8, 0)) && m.n == 1);
+    task_finish(&m, &m.t[0], HOW_TIMER, at(2027, 1, 12, 9, 0)); reload(&m);    // done: neither
+    CHECK(!repeat_tick(&m, at(2027, 1, 12, 20, 0)) && m.n == 1);
+    // yesterday closes before today's is made, and today's does not hurt
+    CHECK(repeat_tick(&m, at(2027, 1, 13, 0, 0)) && m.s.last_day == 20270113 && m.s.streak == 1 && !m.s.day_bad);
+    CHECK(copies(&m, id, ST_PENDING) == 1);
+    // the app closed from Wednesday to the next Tuesday: only Tuesday's
+    CHECK(repeat_tick(&m, at(2027, 1, 19, 10, 0)) && copies(&m, id, ST_PENDING) == 1 && m.s.streak == 0 && !m.s.day_bad);
+    for (int i = 0; i < m.n; i++) CHECK(m.t[i].state != ST_PENDING || day_key(m.t[i].due) == 20270119);
+    // done on Tuesday, then closed over days it repeats on: the streak stays
+    for (int i = 0; i < m.n; i++) if (m.t[i].state == ST_PENDING) task_finish(&m, &m.t[i], HOW_TIMER, at(2027, 1, 19, 11, 0));
+    CHECK(repeat_tick(&m, at(2027, 1, 22, 10, 0)) && m.s.streak == 1 && copies(&m, id, ST_PENDING) == 1);
+
+    // a time task that does not fit before midnight is not made, and nothing is lost
+    model_defaults(&m); m.s.streak = 4; m.s.last_day = 20270111;
+    r = rule_of(KIND_TIME, 0x7F); repeat_add(&m, &r);
+    CHECK(day_key(repeat_next(&m.repeat[0], at(2027, 1, 11, 23, 36))) == 20270112);
+    CHECK(repeat_tick(&m, at(2027, 1, 11, 23, 36)) && !m.n);
+    CHECK(repeat_tick(&m, at(2027, 1, 12, 23, 35)) && m.n == 1 && m.s.streak == 4);
+    // its timer runs past midnight: it ends by itself next to the new one
+    m.t[0].timer_started = at(2027, 1, 12, 23, 50);
+    CHECK(repeat_tick(&m, at(2027, 1, 13, 0, 1)) && copies(&m, 1, ST_PENDING) == 2);
+    tick_rules(&m, at(2027, 1, 13, 0, 15)); CHECK(m.t[0].state == ST_DONE && copies(&m, 1, ST_PENDING) == 1);
+
+    // a delivery: its hour, the plan, and the hour that passed
+    model_defaults(&m); m.s.streak = 4; m.s.last_day = 20270111;
+    r = rule_of(KIND_DELIVER, 0x7F); r.plan = 16 * 60; repeat_add(&m, &r);
+    CHECK(repeat_tick(&m, at(2027, 1, 11, 18, 0)) && !m.n && !m.s.day_bad);     // too late for today: skipped
+    CHECK(!repeat_tick(&m, at(2027, 1, 11, 18, 1)));
+    CHECK(repeat_tick(&m, at(2027, 1, 12, 17, 0)) && m.n == 1 && m.s.streak == 4);
+    t = &m.t[0]; CHECK(t->due == at(2027, 1, 12, 18, 0) && t->plan_at == at(2027, 1, 12, 16, 0) && t->created == at(2027, 1, 12, 17, 0) && !strcmp(t->path, "C:\\a\\b.txt"));
+    CHECK(task_counts(&m, t, at(2027, 1, 12, 17, 0)));                         // the planned hour passed: it counts now
+    // not done: late until the next one comes, and only ever one of them
+    tick_rules(&m, at(2027, 1, 13, 0, 0)); CHECK(m.t[0].state == ST_PENDING && m.s.streak == 0);
+    CHECK(repeat_tick(&m, at(2027, 1, 13, 0, 0)) && m.n == 2 && m.t[0].state == ST_GAVE_UP && !m.s.day_bad);
+    CHECK(repeat_tick(&m, at(2027, 1, 14, 19, 0)) && copies(&m, 1, ST_PENDING) == 1);     // skipped for the hour: the late one stays
+    for (int d = 15; d < 30; d++) { repeat_tick(&m, at(2027, 1, d, 9, 0)); CHECK(copies(&m, 1, ST_PENDING) == 1); }
+    CHECK(m.n < 6);
+    // yesterday's waits for its witness: it is not taken away
+    model_defaults(&m); m.s.last_day = 20270112; m.s.witnesses = 1;
+    r = rule_of(KIND_DELIVER, 0x7F); r.free = FREE_WITNESS; r.due = 1439; repeat_add(&m, &r);
+    repeat_tick(&m, at(2027, 1, 12, 9, 0)); m.t[0].witness_asked = at(2027, 1, 12, 23, 50);
+    CHECK(repeat_tick(&m, at(2027, 1, 13, 0, 1)) && copies(&m, 1, ST_PENDING) == 2);
+    tick_rules(&m, at(2027, 1, 13, 0, 20)); CHECK(m.t[0].how == HOW_WITNESS_LATE && copies(&m, 1, ST_PENDING) == 1);
+
+    // stopping keeps today's, pending as it was
+    int today = copies(&m, 1, ST_PENDING), all = m.n;
+    CHECK(pending_now(&m, at(2027, 1, 13, 20, 0)) == 1);
+    repeat_remove(&m, 1);
+    CHECK(!m.repeats && m.n == all && today == 1 && !copies(&m, 1, -1) && pending_now(&m, at(2027, 1, 13, 20, 0)) == 1);
+    CHECK(!repeat_tick(&m, at(2027, 1, 14, 9, 0)));
+
+    // no room for more tasks: it is made later the same day
+    model_defaults(&m); m.s.last_day = 20270111;
+    r = rule_of(KIND_TIME, 0x7F); repeat_add(&m, &r);
+    while ((t = task_add(&m))) { t->state = ST_PENDING; t->kind = KIND_DELIVER; t->due = at(2027, 6, 1, 9, 0); }
+    CHECK(!repeats_due(&m, at(2027, 1, 11, 9, 0)) && !repeat_tick(&m, at(2027, 1, 11, 9, 0)) && m.repeat[0].last == 0);
+    task_remove(&m, 1); CHECK(repeat_tick(&m, at(2027, 1, 11, 10, 0)) && copies(&m, 1, ST_PENDING) == 1);
+    // no room for more rules
+    while (m.repeats < REPEATS_MAX) CHECK(repeat_add(&m, &r) != 0);
+    CHECK(!repeat_add(&m, &r)); reload(&m); CHECK(m.repeats == REPEATS_MAX && m.repeat[REPEATS_MAX - 1].id == REPEATS_MAX);
+
+    // a clock that was a year ahead does not leave it asleep; one day back (a flight west) does not repeat it
+    model_defaults(&m); m.s.last_day = 20270111;
+    r = rule_of(KIND_TIME, 0x7F); repeat_add(&m, &r)->last = 20280111;
+    CHECK(day_key(repeat_next(&m.repeat[0], at(2027, 1, 11, 9, 0))) == 20270111);
+    CHECK(repeat_tick(&m, at(2027, 1, 11, 9, 0)) && m.n == 1 && m.repeat[0].last == 20270111);
+    repeat_tick(&m, at(2027, 1, 12, 0, 30)); int k = m.n;
+    CHECK(!repeat_tick(&m, at(2027, 1, 11, 23, 30)) && !repeat_tick(&m, at(2027, 1, 12, 0, 30)) && m.n == k);
+
+    // one a day, on its day and hour, through both changes of the clock
+    model_defaults(&m); m.s.last_day = 20270301;
+    r = rule_of(KIND_DELIVER, 0x7F); r.due = 150; r.plan = 90; repeat_add(&m, &r);
+    int made = 0, wrong = 0, ids = 0;
+    for (i64 h = at(2027, 3, 1, 0, 0); h < at(2027, 11, 30, 0, 0); h += 1800) {
+        if (!repeat_tick(&m, h)) continue;
+        t = &m.t[m.n - 1];
+        if (t->id == ids || day_key(t->due) != day_key(h) || day_key(t->plan_at) != day_key(h) || copies(&m, 1, ST_PENDING) != 1) wrong++;
+        ids = t->id; made++;
+    }
+    CHECK(made == 274 && !wrong);
+
+    // witnesses and blocks used by a rule
+    model_defaults(&m); m.s.witnesses = 3; str_copy(m.s.witness[2].name, "Ana", 48);
+    int bk = block_add(&m.s)->id; block_add(&m.s);
+    r = rule_of(KIND_DELIVER, 0x7F); r.free = FREE_WITNESS; r.witness = 2; r.block = bk; repeat_add(&m, &r);
+    t = task_add(&m); t->witness = 2;
+    witness_remove(&m, 0); CHECK(m.s.witnesses == 2 && m.repeat[0].witness == 1 && m.t[0].witness == 1 && !strcmp(m.s.witness[1].name, "Ana"));
+    witness_remove(&m, 7); CHECK(m.s.witnesses == 2);
+    m.s.last_day = 20270111; repeat_tick(&m, at(2027, 1, 11, 9, 0)); CHECK(m.t[1].block == bk && m.t[1].witness == 1);
+    block_remove(&m, bk); CHECK(!m.repeat[0].block && !m.t[1].block);
+    repeat_tick(&m, at(2027, 1, 12, 9, 0)); CHECK(m.t[m.n - 1].repeat == 1 && !m.t[m.n - 1].block && !m.t[m.n - 1].plan_at);
+
+    // saving: every field, an older file, and a broken one
+    model_defaults(&m); m.s.witnesses = 2; bk = block_add(&m.s)->id;
+    r = (Repeat){ 0, "Leer\ncap=1", KIND_DELIVER, FREE_WITNESS, 45, 1000, "", 1, 60, -1, bk, 0x15, 0 }; repeat_add(&m, &r)->last = 20270111;
+    r = rule_of(KIND_TIME, 0x41); r.plan = 0; repeat_add(&m, &r);
+    static Model was; was = m; reload(&m);
+    CHECK(m.repeats == 2 && !memcmp(m.repeat, was.repeat, sizeof(Repeat) * 2));
+    model_read(&m, "[settings]\nstreak=2\n[task]\nid=3\ntitle=x\nkind=1\nfree=1\n");
+    CHECK(!m.repeats && m.n == 1 && !m.t[0].repeat && !m.t[0].by_rule);
+    model_read(&m, "[settings]\n[task]\nid=3\nrepeat=9\n"
+        "[repeat]\nid=2\nkind=0\nfree=77\nminutes=99999\ndays=255\nplan=5000\nblock=8\nwitness=6\nwitness_wait=-1\nlast=-4\n"
+        "[repeat]\nid=2\nkind=5\nfree=1\npath=a\ndue=-9\nplan=900\ndays=2\n"
+        "[repeat]\nid=3\nkind=1\nfree=1\npath=a\ndue=600\nplan=700\ndays=2\n"
+        "[repeat]\nid=4\nkind=1\nfree=2\ndays=2\n[repeat]\nid=5\nkind=1\nfree=1\ndays=2\n[repeat]\nid=6\nkind=1\nfree=4\ndays=2\n[repeat]\nid=7\nkind=0\ndays=0\n");
+    CHECK(m.repeats == 3 && !m.t[0].repeat);                                   // Canvas, no file, no witness, no days: dropped
+    CHECK(m.repeat[0].id == 2 && m.repeat[0].free == FREE_TIMER && m.repeat[0].minutes == 25 && m.repeat[0].days == 0x7F && m.repeat[0].plan == -1);
+    CHECK(!m.repeat[0].block && !m.repeat[0].witness && m.repeat[0].witness_wait == 30 && !m.repeat[0].last);
+    CHECK(m.repeat[1].id == 1 && m.repeat[1].kind == KIND_DELIVER && m.repeat[1].due == 1439 && m.repeat[1].plan == 900);
+    CHECK(m.repeat[2].id == 3 && m.repeat[2].plan == -1);
+}
+
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
-    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update(); test_shop(); test_midnight(); test_focus(); test_last_week(); test_bets(); test_notice(); test_history();
+    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update(); test_shop(); test_midnight(); test_focus(); test_last_week(); test_bets(); test_notice(); test_history(); test_repeat();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

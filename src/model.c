@@ -5,6 +5,7 @@
 #include "shop.h"
 #include "notice.h"
 #include "history.h"
+#include "repeat.h"
 #include "sprites.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -162,11 +163,18 @@ Block *block_add(Settings *s) {
 }
 void block_remove(Model *m, int id) {
     for (int i = 0; i < m->n; i++) if (m->t[i].block == id) m->t[i].block = 0;
+    for (int i = 0; i < m->repeats; i++) if (m->repeat[i].block == id) m->repeat[i].block = 0;
     for (int i = 0; i < m->s.blocks; i++) if (m->s.block[i].id == id) {
         memmove(&m->s.block[i], &m->s.block[i + 1], sizeof(Block) * (size_t)(m->s.blocks - i - 1));
         m->s.blocks--;
         return;
     }
+}
+void witness_remove(Model *m, int i) {
+    if (i < 0 || i >= m->s.witnesses) return;
+    memmove(&m->s.witness[i], &m->s.witness[i + 1], sizeof(Witness) * (size_t)(m->s.witnesses - i - 1)); m->s.witnesses--;
+    for (int k = 0; k < m->n; k++) if (m->t[k].witness > i) m->t[k].witness--;
+    for (int k = 0; k < m->repeats; k++) if (m->repeat[k].witness > i) m->repeat[k].witness--;
 }
 static bool block_has_pending(const Model *m, int id) {
     for (int i = 0; i < m->n; i++) if (m->t[i].block == id && m->t[i].state == ST_PENDING) return true;
@@ -445,6 +453,17 @@ char *model_write(const Model *m) {
         kv_i(&b, "witness", t->witness); kv_i(&b, "witness_wait", t->witness_wait); kv_i(&b, "witness_asked", t->witness_asked);
         kv_s(&b, "source", t->source);
         kv_i(&b, "plan_at", t->plan_at); kv_i(&b, "block", t->block);
+        kv_i(&b, "repeat", t->repeat); kv_i(&b, "by_rule", t->by_rule);
+    }
+    for (int i = 0; i < m->repeats; i++) {
+        const Repeat *r = &m->repeat[i];
+        put_s(&b, "[repeat]\n");
+        kv_i(&b, "id", r->id); kv_s(&b, "title", r->title);
+        kv_i(&b, "kind", r->kind); kv_i(&b, "free", r->free);
+        kv_i(&b, "minutes", r->minutes); kv_i(&b, "due", r->due); kv_s(&b, "path", r->path);
+        kv_i(&b, "witness", r->witness); kv_i(&b, "witness_wait", r->witness_wait);
+        kv_i(&b, "plan", r->plan); kv_i(&b, "block", r->block);
+        kv_i(&b, "days", r->days); kv_i(&b, "last", r->last);
     }
     return b.p;
 }
@@ -459,9 +478,9 @@ static void unescape(char *s) {
 }
 void model_read(Model *m, const char *text) {
     model_defaults(m);
-    enum { SEC_NONE, SEC_SET, SEC_APP, SEC_WIT, SEC_TASK, SEC_BLOCK } sec = SEC_NONE;
+    enum { SEC_NONE, SEC_SET, SEC_APP, SEC_WIT, SEC_TASK, SEC_BLOCK, SEC_REPEAT } sec = SEC_NONE;
     Settings *s = &m->s;
-    Task *t = 0; AppRef *a = 0; Witness *w = 0; Block *bk = 0;
+    Task *t = 0; AppRef *a = 0; Witness *w = 0; Block *bk = 0; Repeat *rp = 0;
     const char *p = text;
     int max_id = 0;
     bool has_hist = false;
@@ -475,12 +494,13 @@ void model_read(Model *m, const char *text) {
         p = e ? e + 1 : 0;
         if (!line[0] || line[0] == '#') continue;
         if (line[0] == '[') {
-            t = 0; a = 0; w = 0; bk = 0;
+            t = 0; a = 0; w = 0; bk = 0; rp = 0;
             if (!strcmp(line, "[settings]")) sec = SEC_SET;
             else if (!strcmp(line, "[app]")) { sec = SEC_APP; if (s->apps < APPS_MAX) { a = &s->app[s->apps++]; memset(a, 0, sizeof *a); } }
             else if (!strcmp(line, "[witness]")) { sec = SEC_WIT; if (s->witnesses < WITNESS_MAX) { w = &s->witness[s->witnesses++]; memset(w, 0, sizeof *w); } }
             else if (!strcmp(line, "[block]")) { sec = SEC_BLOCK; if (s->blocks < BLOCKS_MAX) { bk = &s->block[s->blocks++]; memset(bk, 0, sizeof *bk); } }
             else if (!strcmp(line, "[task]")) { sec = SEC_TASK; if (m->n < TASKS_MAX) { t = &m->t[m->n++]; memset(t, 0, sizeof *t); t->witness_wait = 30; } }
+            else if (!strcmp(line, "[repeat]")) { sec = SEC_REPEAT; if (m->repeats < REPEATS_MAX) { rp = &m->repeat[m->repeats++]; memset(rp, 0, sizeof *rp); rp->plan = -1; } }
             else sec = SEC_NONE;
             continue;
         }
@@ -520,6 +540,11 @@ void model_read(Model *m, const char *text) {
         } else if (sec == SEC_BLOCK && bk) {
             if (0) {} I("id", bk->id); S("name", bk->name); I("days", bk->days); I("date", bk->date);
             I("start", bk->start); I("end", bk->end); I("work", bk->work); I("rest", bk->rest);
+        } else if (sec == SEC_REPEAT && rp) {
+            if (0) {} I("id", rp->id); S("title", rp->title); I("kind", rp->kind); I("free", rp->free);
+            I("minutes", rp->minutes); I("due", rp->due); S("path", rp->path);
+            I("witness", rp->witness); I("witness_wait", rp->witness_wait); I("plan", rp->plan); I("block", rp->block);
+            I("days", rp->days); I("last", rp->last);
         } else if (sec == SEC_WIT && w) {
             if (0) {} S("name", w->name); S("secret", w->secret);
         } else if (sec == SEC_TASK && t) {
@@ -532,7 +557,7 @@ void model_read(Model *m, const char *text) {
             I("canvas_course", t->canvas_course); I("canvas_assignment", t->canvas_assignment);
             I("witness", t->witness); I("witness_wait", t->witness_wait); I("witness_asked", t->witness_asked);
             S("source", t->source);
-            I("plan_at", t->plan_at); I("block", t->block);
+            I("plan_at", t->plan_at); I("block", t->block); I("repeat", t->repeat); I("by_rule", t->by_rule);
             if (t->id > max_id) max_id = t->id;
         }
         #undef I
@@ -579,4 +604,5 @@ void model_read(Model *m, const char *text) {
         if (x->plan_at < 0) x->plan_at = 0;
     }
     history_repair(m, !has_hist);
+    repeats_repair(m);
 }
