@@ -4,7 +4,7 @@
 #pragma once
 #include "nm.h"
 
-#define NM_VERSION "0.3.0"
+#define NM_VERSION "0.4.0"
 #define UPDATE_API "https://api.github.com/repos/dani-uiu/not-meow/releases/latest"
 #define UPDATE_FILES "https://github.com/dani-uiu/not-meow/releases/download/"
 #define UPDATE_PAGES "https://github.com/dani-uiu/not-meow/releases/"

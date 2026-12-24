@@ -13,6 +13,9 @@
 #include "update.h"
 #include "shop.h"
 #include "groups.h"
+#include "repeat.h"
+#include "history.h"
+#include "notice.h"
 #include "vendor/qrcodegen.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -441,7 +444,7 @@ bool app_blocks(const char *id) {
 }
 
 static int screen;
-enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA, S_WELCOME, S_PLAN, S_BLOCK, S_SHOP, S_FRIENDS };
+enum { S_HOME, S_TASK, S_NEW, S_SETTINGS, S_APPS, S_WITNESS, S_CAL, S_EXIT, S_LUNA, S_WELCOME, S_PLAN, S_BLOCK, S_SHOP, S_FRIENDS, S_WEEK, S_REPEATS };
 static void go(int s);
 static int open_task;
 void app_poked(void) { if (screen != S_TASK && screen != S_NEW && screen != S_EXIT) go(S_HOME); plat_show_main(); }

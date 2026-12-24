@@ -1,6 +1,6 @@
 # Only for the checks on Linux and for trying a Windows build from Linux.
 # On Windows use build.bat, on a Mac build-mac.sh.
-CORE = src/model.c src/json.c src/totp.c src/canvas.c src/ical.c src/checks.c src/gfx.c src/font.c src/sprites.c src/bridge.c src/update.c src/shop.c src/groups.c
+CORE = src/model.c src/json.c src/totp.c src/canvas.c src/ical.c src/checks.c src/gfx.c src/font.c src/sprites.c src/bridge.c src/update.c src/shop.c src/groups.c src/repeat.c src/history.c src/notice.c
 CFLAGS = -std=c11 -O1 -g -Wall -Wextra -Wno-missing-field-initializers
 
 test: build/unit
