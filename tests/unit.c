@@ -1183,9 +1183,33 @@ static void test_repeat(void) {
     CHECK(m.repeat[2].id == 3 && m.repeat[2].plan == -1);
 }
 
+// The rules, the summary and the notice together: what only shows once the three meet.
+static void test_v04(void) {
+    static Model m, b; model_defaults(&m);
+    i64 sun = time_of(2027, 1, 10, 9, 0, 0), mon = time_of(2027, 1, 11, 9, 0, 0);
+    tick_rules(&m, sun);
+    Repeat r; memset(&r, 0, sizeof r);
+    str_copy(r.title, "Tarea", sizeof r.title); str_copy(r.path, "C:/x.txt", sizeof r.path);
+    r.kind = KIND_DELIVER; r.free = FREE_FILE; r.due = 1439; r.plan = 17 * 60; r.days = 0x7F;
+    repeat_add(&m, &r); CHECK(repeat_tick(&m, sun) && m.n == 1);
+    // the notice sees the one the rule made
+    m.s.apps = 1; str_copy(m.s.app[0].id, "x.exe", sizeof m.s.app[0].id);
+    CHECK(notice_due(&m, time_of(2027, 1, 10, 16, 56, 0), false) == time_of(2027, 1, 10, 17, 0, 0));
+    // Sunday's was not done: closed when Monday's comes, and it counts once, on Sunday, in last week
+    CHECK(repeat_tick(&m, mon));
+    CHECK(!repeat_tick(&m, mon + 60)); tick_rules(&m, mon + 120);
+    Week w; history_week(&m.s, mon, 1, &w); CHECK(w.missed == 1 && w.d[6].missed == 1);
+    history_week(&m.s, mon, 0, &w); CHECK(w.missed == 0);
+    // all of it survives saving
+    char *txt = model_write(&m); model_read(&b, txt); free(txt);
+    CHECK(b.repeats == 1 && b.s.notice_min == 5 && b.s.hists == m.s.hists && !repeat_tick(&b, mon + 180));
+    history_week(&b.s, mon, 1, &w); CHECK(w.missed == 1);
+}
+
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
     test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update(); test_shop(); test_midnight(); test_focus(); test_last_week(); test_bets(); test_notice(); test_history(); test_repeat();
+    test_v04();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

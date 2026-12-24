@@ -1,5 +1,6 @@
 // Tasks that repeat on some days of the week. See repeat.h.
 #include "repeat.h"
+#include "history.h"
 #include <string.h>
 
 Repeat *repeat_find(const Model *m, int id) {
@@ -56,6 +57,7 @@ Task *repeat_make(Model *m, Repeat *r, i64 now) {
         Task *o = &m->t[i];
         if (o->repeat != r->id || o->state != ST_PENDING || day_key(o->due) >= today || o->timer_started || o->witness_asked) continue;
         o->state = ST_GAVE_UP; o->how = HOW_NONE; o->done_at = now;
+        Task was = *o; was.done_at = o->due; history_task(&m->s, &was);     // in the summary it goes on its own day
     }
     r->last = today;
     str_copy(t->title, r->title, sizeof t->title);
