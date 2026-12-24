@@ -41,19 +41,29 @@ int coins_for(const Task *t) {
 int bet_max(const Settings *s) { int m = s->coins / 2; return m > BET_MAX ? BET_MAX : m; }
 int coins_add(Settings *s, int n, i64 now) {
     int today = day_key(now);
-    if (s->coins_day != today) { s->coins_day = today; s->coins_today = 0; }
+    if (today > s->coins_day) { s->coins_day = today; s->coins_today = 0; }   // never back to a day before: that would reset the limit
     if (n > COINS_DAY_MAX - s->coins_today) n = COINS_DAY_MAX - s->coins_today;
     if (n <= 0) return 0;
     s->coins += n; s->coins_today += n;
     return n;
 }
+static void turn_focus(Settings *s) { focus_span(s, s->turn_until - (i64)s->turn_work * 60, s->turn_until); }
 int coins_turns(Model *m, i64 now) {
-    const Block *b = now >= m->s.pause_until ? block_working(m, now) : 0;
-    if (b) { i64 u = 0; if (block_phase(b, now, &u) == PH_WORK) { m->s.turn_until = u; m->s.turn_work = b->work; } return 0; }
-    if (m->s.turn_until && now >= m->s.turn_until) {
-        focus_add(&m->s, m->s.turn_work, m->s.turn_until);
-        m->s.turn_until = 0;
-        return coins_add(&m->s, COINS_TURN, now);
+    Settings *s = &m->s;
+    const Block *b = now >= s->pause_until ? block_working(m, now) : 0;
+    if (b) {
+        i64 from = 0, u = 0;
+        if (block_turn(b, now, &from, &u) == PH_WORK) {
+            if (s->turn_until && now >= s->turn_until) turn_focus(s);   // another block took over right when that turn ended
+            if (from < s->pause_until) from = s->pause_until;           // the cat came back in the middle of it
+            s->turn_until = u; s->turn_work = (int)((u - from) / 60);
+        }
+        return 0;
+    }
+    if (s->turn_until && now >= s->turn_until) {
+        turn_focus(s);
+        s->turn_until = 0;
+        return coins_add(s, COINS_TURN, now);
     }
     return 0;
 }
@@ -67,12 +77,103 @@ void iso_week(i64 now, char out[10]) {
     int wn = yday / 7 + 1, yr = th.y % 10000;
     snprintf(out, 10, "%04d-W%02d", yr < 0 ? 0 : yr, wn < 1 ? 1 : wn > 53 ? 53 : wn);
 }
-void focus_add(Settings *s, int minutes, i64 now) {
+bool week_ok(const char *wk) {                               // so that comparing the text compares the weeks
+    if (strlen(wk) != 8 || wk[4] != '-' || wk[5] != 'W') return false;
+    for (int i = 0; i < 8; i++) if (i != 4 && i != 5 && (wk[i] < '0' || wk[i] > '9')) return false;
+    return true;
+}
+
+#define SPAN_KEEP (7 * 86400)      // older ones cannot meet a new one (a timer lasts a day at most)
+i64 span_put(Settings *s, i64 from, i64 to) {
+    if (from < 0 || to <= from || to - from > SPAN_KEEP) return 0;
+    i64 fresh = to - from, a = from, z = to;
+    int k = 0;
+    for (int i = 0; i < s->spans; i++) {
+        Span p = s->span[i];
+        if (p.to < from || p.from > to) { if (p.to >= to - SPAN_KEEP) s->span[k++] = p; continue; }
+        fresh -= (p.to < to ? p.to : to) - (p.from > from ? p.from : from);
+        if (p.from < a) a = p.from;
+        if (p.to > z) z = p.to;
+    }
+    s->spans = k;
+    if (k == SPANS_MAX) {                                    // full: the oldest goes
+        if (a < s->span[0].from) return fresh;
+        memmove(s->span, s->span + 1, sizeof(Span) * (size_t)(k - 1));
+        k = --s->spans;
+    }
+    while (k > 0 && s->span[k - 1].from > a) { s->span[k] = s->span[k - 1]; k--; }
+    s->span[k] = (Span){ a, z }; s->spans++;
+    return fresh;
+}
+static void week_open(Settings *s, const char *wk) {
+    str_copy(s->prev_week, s->week, sizeof s->prev_week); s->prev_minutes = s->week_minutes; s->prev_sent = s->week_sent;
+    str_copy(s->week, wk, sizeof s->week); s->week_minutes = s->week_sent = 0;
+}
+// Time that crosses Monday's midnight goes whole to the week where it ends. One
+// that ends right at midnight is still Sunday's.
+void focus_span(Settings *s, i64 from, i64 to) {
+    i64 secs = span_put(s, from, to) + s->focus_secs;
+    int mins = (int)(secs / 60); s->focus_secs = (int)(secs % 60);
+    char wk[10]; iso_week(to - 1, wk);
+    if (strcmp(wk, s->week) > 0) week_open(s, wk);
+    if (!strcmp(wk, s->week)) s->week_minutes += mins;
+    else if (!strcmp(wk, s->prev_week)) s->prev_minutes += mins;   // found out late
+}
+void clock_sync(Settings *s, i64 now) {
     char wk[10]; iso_week(now, wk);
-    if (strcmp(s->week, wk)) { str_copy(s->week, wk, sizeof s->week); s->week_minutes = 0; s->week_sent = 0; }
-    if (minutes > 0) s->week_minutes += minutes;
+    int c = strcmp(s->week, wk);
+    if (c < 0) week_open(s, wk);
+    else if (c > 0) {
+        bool back = !strcmp(s->prev_week, wk);
+        str_copy(s->week, wk, sizeof s->week);
+        s->week_minutes = back ? s->prev_minutes : 0; s->week_sent = back ? s->prev_sent : 0;
+        s->prev_week[0] = 0; s->prev_minutes = s->prev_sent = 0;
+    }
+    int today = day_key(now);
+    if (s->coins_day > today) s->coins_day = today;          // what it gave still counts
+    while (s->spans && s->span[s->spans - 1].to > now) s->spans--;
 }
 int focus_this_week(const Settings *s, i64 now) { char wk[10]; iso_week(now, wk); return strcmp(s->week, wk) ? 0 : s->week_minutes; }
+bool focus_prev_unsent(const Settings *s) { return s->prev_week[0] && s->prev_minutes > s->prev_sent; }
+bool focus_unsent(const Settings *s) { return focus_prev_unsent(s) || s->week_minutes > s->week_sent; }
+void focus_to_send(const Settings *s, char wk[10], int *minutes) {
+    bool prev = focus_prev_unsent(s);
+    str_copy(wk, prev ? s->prev_week : s->week, 10);
+    *minutes = prev ? s->prev_minutes : s->week_minutes;
+}
+bool focus_answer(Settings *s, const char *wk, int minutes, int status) {
+    if (!strcmp(wk, s->prev_week)) {
+        if (status == 200) s->prev_sent = minutes;
+        else if (status == 400) s->prev_sent = s->prev_minutes;   // closed: it does not take them any more
+        else return false;
+        return true;
+    }
+    if (status == 200 && !strcmp(wk, s->week)) s->week_sent = minutes;
+    return false;
+}
+
+void owed_put(Settings *s, const char *wk) {
+    int n = 0;
+    while (n < OWED_MAX && s->owed[n][0]) if (!strcmp(s->owed[n++], wk)) return;
+    if (n == OWED_MAX) { memmove(s->owed[0], s->owed[1], sizeof s->owed - sizeof s->owed[0]); n--; }
+    str_copy(s->owed[n], wk, sizeof s->owed[n]);
+}
+void bet_placed(Settings *s, const char *wk, int bet, int goal) {
+    if (s->bet_week[0] && strcmp(s->bet_week, wk)) owed_put(s, s->bet_week);
+    str_copy(s->bet_week, wk, sizeof s->bet_week); s->bet = bet; s->bet_goal = goal;
+}
+const char *bet_oldest(const Settings *s) { return s->owed[0][0] ? s->owed[0] : s->bet_week; }
+bool bet_due(const Settings *s, i64 now) {
+    const char *b = bet_oldest(s); char wk[10]; iso_week(now, wk);
+    return b[0] && strcmp(b, wk) < 0 && !focus_prev_unsent(s);
+}
+void bet_collected(Settings *s, const char *wk) {
+    if (!strcmp(s->bet_week, wk)) { s->bet_week[0] = 0; s->bet = s->bet_goal = 0; }
+    int k = 0;
+    for (int i = 0; i < OWED_MAX; i++) if (s->owed[i][0] && strcmp(s->owed[i], wk)) { if (k != i) memcpy(s->owed[k], s->owed[i], sizeof s->owed[k]); k++; }
+    for (; k < OWED_MAX; k++) s->owed[k][0] = 0;
+}
+void bets_forget(Settings *s) { memset(s->owed, 0, sizeof s->owed); s->bet_week[0] = 0; s->bet = s->bet_goal = 0; }
 
 bool item_owned(const Settings *s, int it) {
     const Item *i = shop_item(it);

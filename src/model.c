@@ -114,21 +114,23 @@ static bool block_on_day(const Block *b, When w) {
     if (b->date) return b->date == w.y * 10000 + w.mo * 100 + w.d;
     return (b->days >> w.wday) & 1;
 }
-int block_phase(const Block *b, i64 now, i64 *until) {
+int block_turn(const Block *b, i64 now, i64 *from, i64 *until) {
     if (b->end <= b->start || b->start < 0 || b->end > 1440) return PH_OUT;
     When w = when_of(now);
     if (!block_on_day(b, w)) return PH_OUT;
     i64 s = time_of(w.y, w.mo, w.d, b->start / 60, b->start % 60, 0);
     i64 e = b->end >= 1440 ? time_of(w.y, w.mo, w.d + 1, 0, 0, 0) : time_of(w.y, w.mo, w.d, b->end / 60, b->end % 60, 0);
     if (now < s || now >= e) return PH_OUT;
-    if (b->rest <= 0 || b->work <= 0) { if (until) *until = e; return PH_WORK; }
+    if (b->rest <= 0 || b->work <= 0) { if (from) *from = s; if (until) *until = e; return PH_WORK; }
     i64 cyc = (i64)(b->work + b->rest) * 60, off = (now - s) % cyc, next;
     int ph;
     if (off < (i64)b->work * 60) { ph = PH_WORK; next = now - off + (i64)b->work * 60; }
     else { ph = PH_REST; next = now - off + cyc; }
+    if (from) *from = ph == PH_WORK ? now - off : now - off + (i64)b->work * 60;
     if (until) *until = next < e ? next : e;
     return ph;
 }
+int block_phase(const Block *b, i64 now, i64 *until) { return block_turn(b, now, 0, until); }
 bool block_ahead(const Block *b, i64 from, i64 to) {
     if (b->end <= b->start) return false;
     i64 noon = day_start_of(from) + 43200;
@@ -269,12 +271,16 @@ int task_view(const Model *m, i64 now, ViewRow *rows, int cap, int *hidden) {
     return n;
 }
 
+static i64 timer_end(const Task *t) { return t->timer_started + (i64)t->minutes * 60; }
 void task_finish(Model *m, Task *t, int how, i64 now) {
     if (t->state != ST_PENDING) return;
     t->state = ST_DONE; t->how = how; t->done_at = now;
     m->s.day_good = true;
     coins_add(&m->s, coins_for(t), now);
-    if (t->kind == KIND_TIME) focus_add(&m->s, t->minutes, now);
+    if (t->kind == KIND_TIME) {
+        i64 from = t->timer_started ? t->timer_started : now - (i64)t->minutes * 60;
+        focus_span(&m->s, from, now < from + (i64)t->minutes * 60 ? now : from + (i64)t->minutes * 60);
+    }
 }
 void task_give_up(Model *m, Task *t, i64 now) {
     if (t->state != ST_PENDING) return;
@@ -289,11 +295,13 @@ void emergency_exit(Model *m, i64 now) {
 }
 
 void tick_rules(Model *m, i64 now) {
+    day_roll(m, now);
+    clock_sync(&m->s, now);
     for (int i = 0; i < m->n; i++) {
         Task *t = &m->t[i];
         if (t->state != ST_PENDING) continue;
-        if (t->kind == KIND_TIME && t->timer_started && now >= t->timer_started + (i64)t->minutes * 60)
-            task_finish(m, t, HOW_TIMER, t->timer_started + (i64)t->minutes * 60);
+        if (t->kind == KIND_TIME && t->timer_started && now >= timer_end(t))
+            task_finish(m, t, HOW_TIMER, timer_end(t));
         else if (t->free == FREE_WITNESS && t->witness_asked && now >= t->witness_asked + (i64)t->witness_wait * 60)
             task_finish(m, t, HOW_WITNESS_LATE, now);
     }
@@ -308,7 +316,7 @@ int konami_feed(int step, int key) {
     return 0;
 }
 
-void day_roll(Model *m, i64 now) {
+static void close_day(Model *m, i64 now) {
     int today = day_key(now);
     if (!m->s.last_day) { m->s.last_day = today; return; }
     if (today <= m->s.last_day) return;
@@ -316,7 +324,9 @@ void day_roll(Model *m, i64 now) {
     for (int i = 0; i < m->n; i++) {
         Task *t = &m->t[i];
         if (t->state != ST_PENDING) continue;
-        if (t->kind == KIND_TIME && day_key(t->due) < today) {       // a focus block nobody did
+        if (t->kind == KIND_TIME && day_key(t->due) < today) {
+            if (t->timer_started) continue;                          // still running: it counts the day it runs out
+            // a focus block nobody did
             t->state = ST_GAVE_UP; t->done_at = now; m->s.day_bad = true;
         } else if (t->kind == KIND_DELIVER && day_key(t->due) < today) {
             m->s.day_bad = true;                                     // still owed, and late
@@ -333,6 +343,23 @@ void day_roll(Model *m, i64 now) {
         if (t->state != ST_PENDING && day_key(t->done_at) < day_key(now - 2 * 86400)
             && (!t->source[0] || t->due < now - 3 * 86400)) task_remove(m, t->id);
     }
+}
+void day_roll(Model *m, i64 now) {
+    // timers that ran out on days before today, oldest first (the app was closed, or
+    // it is just past midnight): each one is done on its own day, before that day closes
+    for (;;) {
+        Task *t = 0;
+        for (int i = 0; i < m->n; i++) {
+            Task *x = &m->t[i];
+            if (x->state == ST_PENDING && x->kind == KIND_TIME && x->timer_started && day_key(timer_end(x)) < day_key(now)
+                && (!t || timer_end(x) < timer_end(t))) t = x;
+        }
+        if (!t) break;
+        int id = t->id; i64 end = timer_end(t);
+        close_day(m, end);                       // the days before that one; it may move the tasks
+        if ((t = task_find(m, id))) task_finish(m, t, HOW_TIMER, end);
+    }
+    close_day(m, now);
 }
 
 // ---- saving ----------------------------------------------------------------
@@ -380,6 +407,10 @@ char *model_write(const Model *m) {
     kv_i(&b, "owned", s->owned); kv_i(&b, "wear", s->wear); kv_i(&b, "bed", s->bed); kv_i(&b, "turn_until", s->turn_until); kv_i(&b, "turn_work", s->turn_work);
     kv_s(&b, "my_name", s->my_name); kv_s(&b, "token", s->token); kv_s(&b, "group_code", s->group_code); kv_s(&b, "group_name", s->group_name);
     kv_s(&b, "week", s->week); kv_i(&b, "week_minutes", s->week_minutes); kv_i(&b, "week_sent", s->week_sent);
+    kv_s(&b, "prev_week", s->prev_week); kv_i(&b, "prev_minutes", s->prev_minutes); kv_i(&b, "prev_sent", s->prev_sent);
+    kv_i(&b, "focus_secs", s->focus_secs);
+    for (int i = 0; i < s->spans; i++) { char v[48]; snprintf(v, sizeof v, "%lld %lld", (long long)s->span[i].from, (long long)s->span[i].to); kv_s(&b, "span", v); }
+    for (int i = 0; i < OWED_MAX && s->owed[i][0]; i++) kv_s(&b, "owed", s->owed[i]);
     kv_s(&b, "bet_week", s->bet_week); kv_i(&b, "bet", s->bet); kv_i(&b, "bet_goal", s->bet_goal);
     for (int i = 0; i < s->apps; i++) { put_s(&b, "[app]\n"); kv_s(&b, "id", s->app[i].id); kv_s(&b, "name", s->app[i].name); }
     for (int i = 0; i < s->blocks; i++) {
@@ -464,6 +495,10 @@ void model_read(Model *m, const char *text) {
             I("owned", s->owned); I("wear", s->wear); I("bed", s->bed); I("turn_until", s->turn_until); I("turn_work", s->turn_work);
             S("my_name", s->my_name); S("token", s->token); S("group_code", s->group_code); S("group_name", s->group_name);
             S("week", s->week); I("week_minutes", s->week_minutes); I("week_sent", s->week_sent);
+            S("prev_week", s->prev_week); I("prev_minutes", s->prev_minutes); I("prev_sent", s->prev_sent);
+            I("focus_secs", s->focus_secs);
+            else if (!strcmp(k, "span")) { char *z = v; i64 from = strtoll(v, &z, 10); span_put(s, from, strtoll(z, 0, 10)); }
+            else if (!strcmp(k, "owed")) { if (week_ok(v)) owed_put(s, v); }
             S("bet_week", s->bet_week); I("bet", s->bet); I("bet_goal", s->bet_goal);
         } else if (sec == SEC_APP && a) {
             if (0) {} S("id", a->id); S("name", a->name);
@@ -496,6 +531,15 @@ void model_read(Model *m, const char *text) {
     if (s->net_hours < 1 || s->net_hours > 72) s->net_hours = 12;
     if (!view_choice_ok(s->view_ahead)) s->view_ahead = 7;
     if (!view_choice_ok(s->view_back)) s->view_back = 1;
+    if (s->turn_work < 0 || s->turn_work > 1440) s->turn_work = 0;
+    if (s->focus_secs < 0 || s->focus_secs > 59) s->focus_secs = 0;
+    if (!week_ok(s->week)) { s->week[0] = 0; s->week_minutes = s->week_sent = 0; }
+    if (!week_ok(s->prev_week) || strcmp(s->prev_week, s->week) >= 0) { s->prev_week[0] = 0; s->prev_minutes = s->prev_sent = 0; }
+    if (s->week_minutes < 0 || s->week_minutes > 7 * 1440) s->week_minutes = 0;
+    if (s->prev_minutes < 0 || s->prev_minutes > 7 * 1440) s->prev_minutes = 0;
+    if (s->week_sent < 0 || s->week_sent > s->week_minutes) s->week_sent = 0;
+    if (s->prev_sent < 0 || s->prev_sent > s->prev_minutes) s->prev_sent = 0;
+    if (!week_ok(s->bet_week)) { s->bet_week[0] = 0; s->bet = s->bet_goal = 0; }
     for (int i = 0; i < s->blocks; i++) {
         Block *x = &s->block[i];
         if (x->id < 1) x->id = s->next_block > 0 ? s->next_block : 1;

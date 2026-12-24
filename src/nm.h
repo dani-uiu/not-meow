@@ -56,6 +56,10 @@ typedef struct { char name[48]; char secret[40]; } Witness;   // secret in base3
 #define APPS_MAX 32
 typedef struct { char id[160]; char name[80]; } AppRef;      // id: exe name on Windows, bundle id on Mac
 
+typedef struct { i64 from, to; } Span;
+#define SPANS_MAX 32
+#define OWED_MAX 4
+
 typedef struct {
     int who;                   // WHO_* (Luna only once unlocked)
     int day_start, day_end;    // minutes after midnight; the cat only works inside
@@ -83,7 +87,7 @@ typedef struct {
     unsigned owned;            // shop items bought, one bit each (shop.h)
     int wear, bed;             // what the cat wears and sleeps on: item + 1, 0 nothing
     i64 turn_until;            // the work turn the cat is in ends then (for its croquetas); 0: none
-    int turn_work;             // that turn's minutes, for the week's focus time
+    int turn_work;             // how many minutes that turn really lasts, for the week's focus time
     // groups (groups.h): your account on the groups server and your group
     char my_name[32];          // what your friends see
     char token[72];            // "<id>.<secret>" from the server; "" until you join or make a group
@@ -91,7 +95,12 @@ typedef struct {
     char week[10];             // the ISO week the focus minutes are for, like 2027-W02
     int week_minutes;          // focus this week: timers that ran out and work turns that ended
     int week_sent;             // what the server already has
-    char bet_week[10];         // the week of a bet still to collect ("" none)
+    char prev_week[10];        // the week before that one, for what the server does not have yet
+    int prev_minutes, prev_sent;
+    Span span[SPANS_MAX]; int spans;   // the focus time already counted: sorted, never touching each other
+    int focus_secs;            // counted seconds that do not make a whole minute yet
+    char owed[OWED_MAX][10];   // weeks of older bets still to collect, oldest first ("" none)
+    char bet_week[10];         // the week of your last bet, until it is collected ("" none)
     int bet, bet_goal;         // croquetas put in, minutes promised
 } Settings;
 
@@ -118,6 +127,8 @@ Task *task_by_source(Model *m, const char *source);
 
 // Blocks. Which turn a block is in at time now; *until gets when that turn ends.
 int block_phase(const Block *b, i64 now, i64 *until);
+// The same, and when that turn started.
+int block_turn(const Block *b, i64 now, i64 *from, i64 *until);
 // Is there any work time of this block left between from and to?
 bool block_ahead(const Block *b, i64 from, i64 to);
 Block *block_find(const Settings *s, int id);
@@ -146,15 +157,16 @@ bool should_block(const Model *m, i64 now);
 void task_finish(Model *m, Task *t, int how, i64 now);
 void task_give_up(Model *m, Task *t, i64 now);
 void emergency_exit(Model *m, i64 now);
-// Call often. Closes days that ended, moves the streak, unlocks Luna.
-// Returns true when Luna was just unlocked.
+// Call often. Closes the days that ended and moves the streak. A timer that ran out
+// on one of those days is done, and counts for the day it ran out; one still
+// running is left alone.
 void day_roll(Model *m, i64 now);   // the streak; Luna comes only from the Konami code
 // The Konami code (up up down down left right left right B A) unlocks Luna.
 // Feed it one key at a time; it returns the new step, and KONAMI_DONE when the code is complete.
 enum { KONAMI_OTHER, KONAMI_UP, KONAMI_DOWN, KONAMI_LEFT, KONAMI_RIGHT, KONAMI_B, KONAMI_A };
 #define KONAMI_DONE 10
 int konami_feed(int step, int key);
-// Time tasks whose timer ran out, witness waits that expired.
+// Time tasks whose timer ran out, witness waits that expired. Closes the day first (day_roll).
 void tick_rules(Model *m, i64 now);
 
 // ---- the home list ---------------------------------------------------------

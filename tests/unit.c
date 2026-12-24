@@ -660,9 +660,149 @@ static void test_shop(void) {
     CHECK(focus_this_week(&f.s, at(2027, 1, 14, 9, 0)) == 25 && focus_this_week(&f.s, at(2027, 1, 18, 9, 0)) == 0);
 }
 
+static Task *timer_task(Model *m, i64 start, int minutes) {
+    Task *t = task_add(m); t->kind = KIND_TIME; t->free = FREE_TIMER; t->minutes = minutes;
+    t->created = t->due = t->timer_started = start;
+    return t;
+}
+static void reload(Model *m) { char *txt = model_write(m); model_read(m, txt); free(txt); }
+
+// A timer that crosses midnight, or that ran out with the app closed.
+static void test_midnight(void) {
+    static Model m;
+    for (int rules_first = 0; rules_first < 2; rules_first++) {      // whichever is called first
+        #define TICK(when) do { i64 w_ = (when); if (rules_first) { tick_rules(&m, w_); day_roll(&m, w_); } else { day_roll(&m, w_); tick_rules(&m, w_); } } while (0)
+        // 25 minutes from 23:50: still running at midnight
+        model_defaults(&m); TICK(at(2027, 1, 12, 9, 0)); m.s.streak = 3;
+        Task *t = timer_task(&m, at(2027, 1, 12, 23, 50), 25);
+        TICK(at(2027, 1, 13, 0, 0));
+        CHECK(t->state == ST_PENDING && m.s.streak == 3 && !m.s.day_bad && !m.s.day_good);
+        TICK(at(2027, 1, 13, 0, 15));
+        CHECK(t->state == ST_DONE && t->done_at == at(2027, 1, 13, 0, 15) && m.s.day_good && m.s.streak == 3);
+        TICK(at(2027, 1, 14, 9, 0)); CHECK(m.s.streak == 4);
+        // the same, but nobody looked until 9: it counts for the day it ended
+        model_defaults(&m); TICK(at(2027, 1, 12, 9, 0)); m.s.streak = 3;
+        t = timer_task(&m, at(2027, 1, 12, 23, 50), 25);
+        TICK(at(2027, 1, 13, 9, 0));
+        CHECK(t->state == ST_DONE && m.s.streak == 3 && m.s.day_good);
+        // it ran out at 20:25 with the app closed
+        model_defaults(&m); TICK(at(2027, 1, 12, 9, 0)); m.s.streak = 3;
+        t = timer_task(&m, at(2027, 1, 12, 20, 0), 25);
+        TICK(at(2027, 1, 13, 9, 0));
+        CHECK(t->state == ST_DONE && t->done_at == at(2027, 1, 12, 20, 25) && m.s.streak == 4 && !m.s.day_good && !m.s.day_bad);
+        CHECK(m.s.coins == 5 && m.s.coins_day == 20270112);
+        // closed for days: Tuesday was good, and so was Wednesday, when the timer ended
+        model_defaults(&m); TICK(at(2027, 1, 12, 9, 0)); m.s.day_good = true;
+        timer_task(&m, at(2027, 1, 12, 23, 50), 25);
+        TICK(at(2027, 1, 16, 9, 0));
+        CHECK(m.s.streak == 2 && !m.s.day_good && !m.s.day_bad);
+        // one nobody started still breaks it, even next to one that is running
+        model_defaults(&m); TICK(at(2027, 1, 12, 9, 0)); m.s.streak = 3;
+        t = timer_task(&m, at(2027, 1, 12, 23, 50), 25);
+        Task *f = timer_task(&m, at(2027, 1, 12, 10, 0), 25); f->timer_started = 0;
+        TICK(at(2027, 1, 13, 0, 0));
+        CHECK(f->state == ST_GAVE_UP && t->state == ST_PENDING && m.s.streak == 0);
+        #undef TICK
+    }
+    // croquetas from yesterday do not open the day's limit again
+    model_defaults(&m);
+    CHECK(coins_add(&m.s, 500, at(2027, 1, 13, 9, 0)) == COINS_DAY_MAX);
+    CHECK(coins_add(&m.s, 5, at(2027, 1, 12, 20, 25)) == 0 && coins_add(&m.s, 5, at(2027, 1, 13, 9, 1)) == 0);
+    // a clock that was ahead does not close the shop until then
+    m.s.coins_day = 20300101; clock_sync(&m.s, at(2027, 1, 13, 10, 0));
+    CHECK(coins_add(&m.s, 5, at(2027, 1, 13, 10, 0)) == 0 && coins_add(&m.s, 5, at(2027, 1, 14, 9, 0)) == 5);
+}
+
+// Focus minutes count each moment once.
+static void test_focus(void) {
+    static Model m; model_defaults(&m);
+    i64 d = at(2027, 1, 13, 10, 0);
+    for (int i = 0; i < 5; i++) timer_task(&m, d, 60);
+    tick_rules(&m, d + 3600);
+    CHECK(focus_this_week(&m.s, d) == 60);                                   // five at once
+    timer_task(&m, d + 1800, 60); reload(&m); tick_rules(&m, d + 5400);
+    CHECK(focus_this_week(&m.s, d) == 90 && m.s.spans == 1);                 // half over the others, after saving
+    // a timer inside a work turn, and one that sticks out of it
+    for (int late = 0; late < 2; late++) {
+        model_defaults(&m);
+        Block *b = block_add(&m.s); b->days = 0x7F; b->start = 16 * 60; b->end = 17 * 60 + 20; b->work = 50; b->rest = 10;
+        Task *x = task_add(&m); x->kind = KIND_DELIVER; x->free = FREE_FILE; x->due = at(2027, 1, 20, 23, 59); x->block = b->id;
+        coins_turns(&m, at(2027, 1, 13, 16, 5));
+        timer_task(&m, at(2027, 1, 13, 16, late ? 40 : 10), 25);
+        tick_rules(&m, at(2027, 1, 13, 16, 36)); coins_turns(&m, at(2027, 1, 13, 16, 36));
+        coins_turns(&m, at(2027, 1, 13, 16, 50));
+        tick_rules(&m, at(2027, 1, 13, 17, 6));
+        CHECK(focus_this_week(&m.s, d) == (late ? 65 : 50));
+        // the second turn is cut by the end of the block: 17:00 to 17:20
+        coins_turns(&m, at(2027, 1, 13, 17, 6)); reload(&m); coins_turns(&m, at(2027, 1, 13, 17, 20));
+        CHECK(focus_this_week(&m.s, d) == (late ? 80 : 70));
+    }
+    // two blocks one right after the other: both turns count
+    model_defaults(&m);
+    for (int i = 0; i < 2; i++) {
+        Block *b = block_add(&m.s); b->days = 0x7F; b->start = (16 + i) * 60; b->end = b->start + 60; b->rest = 0;
+        Task *x = task_add(&m); x->kind = KIND_DELIVER; x->free = FREE_FILE; x->due = at(2027, 1, 20, 23, 59); x->block = b->id;
+    }
+    coins_turns(&m, at(2027, 1, 13, 16, 0)); coins_turns(&m, at(2027, 1, 13, 17, 0)); coins_turns(&m, at(2027, 1, 13, 18, 0));
+    CHECK(focus_this_week(&m.s, d) == 120);
+    // seconds are not lost, short pieces inside a long one do not hide the rest, and many pieces still fit
+    model_defaults(&m);
+    focus_span(&m.s, d, d + 90); focus_span(&m.s, d + 200, d + 290); CHECK(m.s.week_minutes == 3 && m.s.focus_secs == 0);
+    focus_span(&m.s, d, d + 600); CHECK(m.s.week_minutes == 10 && m.s.spans == 1);
+    for (int i = 0; i < 100; i++) focus_span(&m.s, d + 1000 + i * 120, d + 1060 + i * 120);
+    CHECK(m.s.week_minutes == 110 && m.s.spans == SPANS_MAX);
+    // broken values
+    model_read(&m, "[settings]\nweek=hola\nweek_minutes=-4\nprev_week=2027-W01\nprev_minutes=9\nspan=5\nspan=-9 20\nspan=1 9000000000000000\nspan=900 300\n"
+                   "span=700 900\nspan=100 800\nspan=x\nfocus_secs=999\nturn_work=-7\nowed=nada\nbet_week=?\nbet=5\n");
+    CHECK(!m.s.week[0] && !m.s.week_minutes && !m.s.prev_week[0] && !m.s.prev_minutes && !m.s.focus_secs && !m.s.turn_work && !m.s.owed[0][0] && !m.s.bet_week[0] && !m.s.bet);
+    CHECK(m.s.spans == 1 && m.s.span[0].from == 100 && m.s.span[0].to == 900);
+}
+
+// What Sunday left unsent goes to the server before the new week.
+static void test_last_week(void) {
+    static Model m; char wk[10]; int n;
+    model_read(&m, "[settings]\nweek=2027-W02\nweek_minutes=100\nweek_sent=60\n");   // as an older version left it
+    m.s.last_day = 20270117;
+    timer_task(&m, at(2027, 1, 17, 23, 0), 60);                              // Sunday, until midnight
+    timer_task(&m, at(2027, 1, 17, 23, 50), 25);                             // until Monday 0:15
+    tick_rules(&m, at(2027, 1, 18, 0, 20)); reload(&m);
+    CHECK(!strcmp(m.s.week, "2027-W03") && m.s.week_minutes == 15);
+    CHECK(focus_prev_unsent(&m.s) && focus_unsent(&m.s));
+    focus_to_send(&m.s, wk, &n); CHECK(!strcmp(wk, "2027-W02") && n == 160);
+    // a bet waits for those minutes
+    bet_placed(&m.s, "2027-W02", 30, 300);
+    CHECK(!bet_due(&m.s, at(2027, 1, 18, 1, 0)));
+    CHECK(!focus_answer(&m.s, wk, n, 0) && !focus_answer(&m.s, wk, n, 500) && focus_prev_unsent(&m.s));   // no net: kept
+    Model c = m;
+    CHECK(focus_answer(&c.s, wk, n, 400) && !focus_prev_unsent(&c.s));       // too late: let go
+    CHECK(focus_answer(&m.s, wk, n, 200) && !focus_prev_unsent(&m.s) && bet_due(&m.s, at(2027, 1, 18, 1, 0)));
+    focus_to_send(&m.s, wk, &n); CHECK(!strcmp(wk, "2027-W03") && n == 15);
+    m.s.week_minutes += 5;                                                   // it grew while the question was on its way
+    CHECK(!focus_answer(&m.s, wk, n, 200) && focus_unsent(&m.s) && m.s.week_sent == 15);
+    // a clock that was ahead for a moment
+    clock_sync(&m.s, at(2027, 3, 1, 9, 0)); CHECK(focus_this_week(&m.s, at(2027, 3, 1, 9, 0)) == 0);
+    clock_sync(&m.s, at(2027, 1, 18, 9, 0)); CHECK(focus_this_week(&m.s, at(2027, 1, 18, 9, 0)) == 20 && m.s.week_sent == 15);
+}
+
+// A new bet does not lose the ones still to collect.
+static void test_bets(void) {
+    static Model m;
+    model_read(&m, "[settings]\nbet_week=2027-W02\nbet=30\nbet_goal=300\n");
+    CHECK(!bet_due(&m.s, at(2027, 1, 17, 12, 0)) && bet_due(&m.s, at(2027, 1, 18, 12, 0)));
+    bet_placed(&m.s, "2027-W03", 20, 120); reload(&m);
+    CHECK(!strcmp(bet_oldest(&m.s), "2027-W02") && !strcmp(m.s.bet_week, "2027-W03") && m.s.bet == 20 && m.s.bet_goal == 120);
+    bet_placed(&m.s, "2027-W07", 10, 60); reload(&m);                        // weeks later, with neither collected
+    i64 now = at(2027, 2, 16, 12, 0);
+    CHECK(bet_due(&m.s, now) && !strcmp(bet_oldest(&m.s), "2027-W02"));
+    bet_collected(&m.s, "2027-W02"); CHECK(bet_due(&m.s, now) && !strcmp(bet_oldest(&m.s), "2027-W03"));
+    bet_collected(&m.s, "2027-W03"); CHECK(!bet_due(&m.s, now) && m.s.bet == 10);        // this week's stays
+    bet_placed(&m.s, "2027-W08", 10, 60); bets_forget(&m.s);
+    CHECK(!bet_oldest(&m.s)[0] && !m.s.bet_week[0] && !m.s.bet);
+}
+
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
-    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update(); test_shop();
+    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update(); test_shop(); test_midnight(); test_focus(); test_last_week(); test_bets();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

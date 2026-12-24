@@ -251,6 +251,7 @@ static char g_new_group[32], g_code_in[8];
 static int g_goal_h = 5, g_bet = 20;
 static char g_last_profile[200];
 static uint32_t g_hours_at, g_claim_at, g_profile_at;
+static char g_week[10]; static int g_minutes;       // what the question on its way is about
 static void g_enqueue(int j) {
     if (gjob == j) return;
     for (int i = 0; i < ngq; i++) if (gq[i] == j) return;
@@ -261,6 +262,7 @@ static void g_start(i64 now) {
     if (gjob || !ngq) return;
     gjob = gq[0]; memmove(gq, gq + 1, sizeof(int) * (size_t)--ngq);
     char url[500], body[400]; char wk[10]; iso_week(now, wk);
+    str_copy(g_week, wk, sizeof g_week);
     const char *tok = M.s.token[0] ? M.s.token : 0;
     if (gjob != GJ_REGISTER && !tok) { gjob = GJ_NONE; return; }
     if (gjob >= GJ_VIEW && gjob != GJ_HOURS && gjob != GJ_PROFILE && !M.s.group_code[0]) { gjob = GJ_NONE; return; }
@@ -271,14 +273,14 @@ static void g_start(i64 now) {
         snprintf(body, sizeof body, "{\"name\":%s}", e); snprintf(url, sizeof url, "%s/v1/groups", gbase); ghttp = plat_http_send("POST", url, tok, body); break; }
     case GJ_JOIN: snprintf(url, sizeof url, "%s/v1/groups/%s/join", gbase, g_code_in); ghttp = plat_http_send("POST", url, tok, "{}"); break;
     case GJ_VIEW: snprintf(url, sizeof url, "%s/v1/groups/%s?week=%s", gbase, M.s.group_code, wk); ghttp = plat_http_get(url, tok); break;
-    case GJ_HOURS: focus_add(&M.s, 0, now);
-        snprintf(body, sizeof body, "{\"week\":\"%s\",\"minutes\":%d}", M.s.week, M.s.week_minutes);
+    case GJ_HOURS: clock_sync(&M.s, now); focus_to_send(&M.s, g_week, &g_minutes);
+        snprintf(body, sizeof body, "{\"week\":\"%s\",\"minutes\":%d}", g_week, g_minutes);
         snprintf(url, sizeof url, "%s/v1/hours", gbase); ghttp = plat_http_send("POST", url, tok, body); break;
     case GJ_PROFILE: groups_profile(&M.s, my_acc(), body, sizeof body); str_copy(g_last_profile, body, sizeof g_last_profile);
         snprintf(url, sizeof url, "%s/v1/members/me", gbase); ghttp = plat_http_send("PUT", url, tok, body); break;
     case GJ_BET: snprintf(body, sizeof body, "{\"week\":\"%s\",\"goal\":%d,\"bet\":%d}", wk, g_goal_h * 60, g_bet);
         snprintf(url, sizeof url, "%s/v1/groups/%s/bets", gbase, M.s.group_code); ghttp = plat_http_send("POST", url, tok, body); break;
-    case GJ_CLAIM: snprintf(body, sizeof body, "{\"week\":\"%s\"}", M.s.bet_week);
+    case GJ_CLAIM: str_copy(g_week, bet_oldest(&M.s), sizeof g_week); snprintf(body, sizeof body, "{\"week\":\"%s\"}", g_week);
         snprintf(url, sizeof url, "%s/v1/groups/%s/claim", gbase, M.s.group_code); ghttp = plat_http_send("POST", url, tok, body); break;
     case GJ_LEAVE: snprintf(url, sizeof url, "%s/v1/groups/%s/leave", gbase, M.s.group_code); ghttp = plat_http_send("POST", url, tok, "{}"); break;
     }
@@ -292,7 +294,7 @@ static void g_finish(HttpResp *r, i64 now) {
         ngq = 0; g_busy_view = false; free(r->body); return;
     }
     if (st == 401 && job != GJ_REGISTER) {               // the server forgot us: start again
-        M.s.token[0] = 0; changed(); ngq = 0;
+        M.s.token[0] = 0; bets_forget(&M.s); changed(); ngq = 0;
         g_say(T("El servidor ya no te reconoce. Vuelve a crear o unirte a un grupo.", "The server no longer knows you. Make or join a group again."), true);
         M.s.group_code[0] = 0; gv_ok = false; free(r->body); return;
     }
@@ -311,15 +313,17 @@ static void g_finish(HttpResp *r, i64 now) {
     case GJ_VIEW:
         g_busy_view = false;
         if (st == 200 && groups_read_view(r->body, &gv)) { gv_ok = true; if (gv.name[0] && strcmp(gv.name, M.s.group_name)) { str_copy(M.s.group_name, gv.name, sizeof M.s.group_name); changed(); } }
-        else if (st == 403 || st == 404) { M.s.group_code[0] = 0; gv_ok = false; changed(); g_say(T("Ya no estás en ese grupo.", "You are no longer in that group."), true); }
+        else if (st == 403 || st == 404) { M.s.group_code[0] = 0; bets_forget(&M.s); gv_ok = false; changed(); g_say(T("Ya no estás en ese grupo.", "You are no longer in that group."), true); }
         break;
-    case GJ_HOURS: if (st == 200) { M.s.week_sent = M.s.week_minutes; changed(); } break;
+    case GJ_HOURS:
+        if (focus_answer(&M.s, g_week, g_minutes, st) && ngq < 12) { memmove(gq + 1, gq, sizeof(int) * (size_t)ngq++); gq[0] = GJ_HOURS; }   // now this week's
+        if (st == 200 || st == 400) changed();
+        break;
     case GJ_PROFILE: break;
     case GJ_BET:
         if (st == 201) {
-            char wk[10]; iso_week(now, wk);
             M.s.coins -= g_bet; if (M.s.coins < 0) M.s.coins = 0;
-            str_copy(M.s.bet_week, wk, sizeof M.s.bet_week); M.s.bet = g_bet; M.s.bet_goal = g_goal_h * 60; changed();
+            bet_placed(&M.s, g_week, g_bet, g_goal_h * 60); changed();
             g_say(T("Listo, tu apuesta ya está. Se reparte el martes.", "Done, your bet is in. It is shared out on Tuesday."), false);
             g_enqueue(GJ_VIEW);
         } else if (!strcmp(err, "already")) g_say(T("Ya apostaste esta semana.", "You already bet this week."), true);
@@ -331,12 +335,13 @@ static void g_finish(HttpResp *r, i64 now) {
             char b[200];
             if (c.payout > 0) { M.s.coins += c.payout; snprintf(b, sizeof b, T("Cumpliste tu reto: te tocan %d croquetas.", "You met your goal: %d croquetas for you."), c.payout); say(b); }
             else if (c.had_bet && !c.already) { snprintf(b, sizeof b, T("Esta vez no llegaste a tu meta; las %d croquetas se las llevan los demás.", "You did not reach your goal this time; your %d croquetas go to the others."), c.bet); say(b); }
-            M.s.bet_week[0] = 0; M.s.bet = M.s.bet_goal = 0; changed();
+            bet_collected(&M.s, g_week); changed();
+            if (bet_due(&M.s, now)) g_enqueue(GJ_CLAIM);    // there was more than one
         }                                                   // 400 "open": the week has not closed for the server yet
         break;
     }
     case GJ_LEAVE:
-        if (st == 200) { M.s.group_code[0] = M.s.group_name[0] = 0; M.s.bet_week[0] = 0; gv_ok = false; changed(); g_msg[0] = 0; }
+        if (st == 200) { M.s.group_code[0] = M.s.group_name[0] = 0; bets_forget(&M.s); gv_ok = false; changed(); g_msg[0] = 0; }
         break;
     }
     free(r->body);
@@ -344,12 +349,9 @@ static void g_finish(HttpResp *r, i64 now) {
 static void groups_tick(uint32_t ms, i64 now) {
     if (gjob) { HttpResp r; if (plat_http_take(ghttp, &r)) g_finish(&r, now); }
     if (M.s.token[0]) {
-        focus_add(&M.s, 0, now);
-        if (M.s.week_minutes > M.s.week_sent && ms - g_hours_at > 10 * 60000) { g_hours_at = ms; g_enqueue(GJ_HOURS); }
-        if (M.s.group_code[0] && M.s.bet_week[0] && ms - g_claim_at > 30 * 60000) {
-            char wk[10]; iso_week(now, wk); g_claim_at = ms;
-            if (strcmp(M.s.bet_week, wk)) g_enqueue(GJ_CLAIM);
-        }
+        clock_sync(&M.s, now);
+        if (focus_unsent(&M.s) && ms - g_hours_at > 10 * 60000) { g_hours_at = ms; g_enqueue(GJ_HOURS); }
+        if (M.s.group_code[0] && bet_due(&M.s, now) && ms - g_claim_at > 30 * 60000) { g_claim_at = ms; g_enqueue(GJ_CLAIM); }
         if (ms - g_profile_at > 30 * 60000) {
             g_profile_at = ms;
             char p[200]; groups_profile(&M.s, my_acc(), p, sizeof p);
@@ -2067,10 +2069,9 @@ void app_tick(void) {
     i64 now = plat_now(); uint32_t ms = plat_ticks();
     static int coins_seen = -1;
     if (coins_seen < 0) coins_seen = M.s.coins;
-    day_roll(&M, now);
-    coins_turns(&M, now);
     int before = 0; for (int i = 0; i < M.n; i++) before += M.t[i].state == ST_PENDING;
-    tick_rules(&M, now);
+    tick_rules(&M, now);                                // closes the day that ended, too
+    coins_turns(&M, now);
     if (ms - last_local > 10000) {
         last_local = ms;
         for (int i = 0; i < M.n; i++) if (M.t[i].free == FREE_FILE || M.t[i].free == FREE_COMMIT) check_local(&M.t[i], now);
@@ -2190,10 +2191,11 @@ int app_update_selftest(const char *base) {
     return put ? 0 : 4;
 }
 // The groups through the real network code, against server/dev.mjs (for the CI).
+static i64 g_shift;                                   // how far the pretend clock moved
 static void g_run(int job) {
     g_enqueue(job);
     uint32_t t0 = plat_ticks();
-    while ((gjob || ngq) && plat_ticks() - t0 < 30000) { groups_tick(plat_ticks(), plat_now()); plat_sleep(20); }
+    while ((gjob || ngq) && plat_ticks() - t0 < 30000) { groups_tick(plat_ticks(), plat_now() + g_shift); plat_sleep(20); }
 }
 int app_groups_selftest(const char *base) {
     char p[700]; snprintf(p, sizeof p, "%s/groups-selftest.txt", plat_data_dir());
@@ -2205,18 +2207,21 @@ int app_groups_selftest(const char *base) {
     str_copy(g_new_group, "Ingeniería", sizeof g_new_group);
     g_run(GJ_REGISTER); G_CHECK(strchr(M.s.token, '.') != 0, "register");
     g_run(GJ_CREATE); G_CHECK(strlen(M.s.group_code) == 6 && !strcmp(M.s.group_name, "Ingeniería"), "create group");
-    focus_add(&M.s, 120, plat_now());
+    focus_span(&M.s, plat_now() - 7200, plat_now());
     g_run(GJ_HOURS); G_CHECK(M.s.week_sent == 120, "send hours");
     M.s.coins = 60; g_goal_h = 1; g_bet = 30;
     g_run(GJ_BET); G_CHECK(M.s.coins == 30 && M.s.bet_week[0] && M.s.bet == 30, "bet");
     g_run(GJ_BET); G_CHECK(M.s.coins == 30 && g_msg_bad, "bet only once");
     g_run(GJ_VIEW); G_CHECK(gv_ok && gv.n == 1 && gv.f[0].me && gv.f[0].minutes == 120 && gv.f[0].bet == 30 && gv.f[0].who == WHO_TRIKI && !strcmp(gv.f[0].name, "Daniel \"Dani\""), "view");
     M.s.who = WHO_FELIX; g_run(GJ_PROFILE); g_run(GJ_VIEW); G_CHECK(gv_ok && gv.f[0].who == WHO_FELIX, "profile");
-    char url[400]; snprintf(url, sizeof url, "%s/test/clock", base);              // a week later
-    int id = plat_http_send("POST", url, 0, "{\"days\":7}"); HttpResp r; uint32_t t0 = plat_ticks();
+    char url[400]; snprintf(url, sizeof url, "%s/test/clock", base);              // ten days later: that week is closed for sure
+    int id = plat_http_send("POST", url, 0, "{\"days\":10}"); HttpResp r; uint32_t t0 = plat_ticks();
     while (id && !plat_http_take(id, &r) && plat_ticks() - t0 < 20000) plat_sleep(20);
     if (id) free(r.body);
-    g_run(GJ_CLAIM); G_CHECK(M.s.coins == 60 && !M.s.bet_week[0], "collect the week");
+    char first[10]; str_copy(first, M.s.bet_week, sizeof first);
+    g_shift = 10 * 86400; g_bet = 10;                    // a new bet before the first one was collected
+    g_run(GJ_BET); g_run(GJ_CLAIM);
+    G_CHECK(M.s.coins == 50 && !M.s.owed[0][0] && M.s.bet == 10 && strcmp(M.s.bet_week, first) > 0, "collect the week, with a new bet in");
     g_run(GJ_LEAVE); G_CHECK(!M.s.group_code[0], "leave");
     str_copy(g_code_in, "ZZZZZZ", sizeof g_code_in);
     g_run(GJ_JOIN); G_CHECK(!M.s.group_code[0] && g_msg_bad, "a code that does not exist");
