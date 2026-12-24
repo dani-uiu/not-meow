@@ -32,7 +32,7 @@ static void o_str(Out *o, const char *s) {
 static void o_int(Out *o, long long v) { char t[32]; snprintf(t, sizeof t, "%lld", v); o_raw(o, t); }
 
 static const char *who_name(int who) {
-    static const char *n[] = { "misifus", "triki", "dami", "luna", "higgs", "molly", "felix", "pulga", "panpan" };
+    static const char *n[] = { "misifus", "triki", "dami", "luna", "higgs", "molly", "felix", "pulga", "panpan", "biscuit" };
     return who >= 0 && who < (int)(sizeof n / sizeof *n) ? n[who] : "misifus";
 }
 

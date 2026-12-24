@@ -243,7 +243,7 @@ int main(void) {
         snprintf(n, sizeof n, "32-ajustes-al-dia-%s", sfx); save(&c, n, 2);
         fake_now = keep2;
     }
-    int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN };
+    int whos[] = { WHO_MISIFUS, WHO_TRIKI, WHO_DAMI, WHO_HIGGS, WHO_MOLLY, WHO_FELIX, WHO_PULGA, WHO_PANPAN, WHO_BISCUIT };
     for (int wi = 0; wi < (int)(sizeof whos / sizeof *whos); wi++) {
         int who = whos[wi];
         m->s.who = who;
