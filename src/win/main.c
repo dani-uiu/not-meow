@@ -845,6 +845,17 @@ static void tray_add(void) {
     wcscpy(tray.szTip, L"Not Meow");
     Shell_NotifyIconW(NIM_ADD, &tray);
 }
+// Its own struct: scan() keeps changing the flags of the other one.
+void plat_notify(const char *title, const char *text) {
+    NOTIFYICONDATAW n = { .cbSize = sizeof n, .hWnd = msg_win, .uID = 1, .uFlags = NIF_INFO | NIF_REALTIME,
+                          .dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_RESPECT_QUIET_TIME };
+    n.hBalloonIcon = LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED);
+    wchar_t *t = wide(title), *x = wide(text);
+    wcsncpy(n.szInfoTitle, t, sizeof n.szInfoTitle / sizeof *n.szInfoTitle - 1);     // the rest of n is zeros
+    wcsncpy(n.szInfo, x, sizeof n.szInfo / sizeof *n.szInfo - 1);
+    free(t); free(x);
+    Shell_NotifyIconW(NIM_MODIFY, &n);
+}
 static void tray_menu(void) {
     bool es = plat_ui_lang() == 2;
     HMENU m = CreatePopupMenu();
@@ -863,7 +874,7 @@ static UINT taskbar_created;
 static LRESULT CALLBACK msg_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_TRAY) {
         UINT e = LOWORD(lp);
-        if (e == WM_LBUTTONUP || e == NIN_SELECT || e == WM_LBUTTONDBLCLK) plat_show_main();
+        if (e == WM_LBUTTONUP || e == NIN_SELECT || e == WM_LBUTTONDBLCLK || e == NIN_BALLOONUSERCLICK) plat_show_main();
         else if (e == WM_RBUTTONUP || e == WM_CONTEXTMENU) tray_menu();
         return 0;
     }

@@ -64,6 +64,8 @@ typedef struct {
     int who;                   // WHO_* (Luna only once unlocked)
     int day_start, day_end;    // minutes after midnight; the cat only works inside
     int net_hours;             // deliveries nobody planned start counting this many hours before they are due
+    int notice_min;            // say it this many minutes before the cat comes: 0 (never), 5 or 10 (notice.h)
+    i64 notice_at;             // the last arrival already said
     AppRef app[APPS_MAX]; int apps;
     char canvas_url[URL_MAX];  // https://school.instructure.com
     char canvas_token[200];

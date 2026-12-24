@@ -1280,6 +1280,12 @@ static void settings_screen(i64 now) {
     int nh = M.s.net_hours;
     if (stepper(12, y, 170, b, &nh, locked ? M.s.net_hours : 2, 72, 2)) { M.s.net_hours = nh; changed(); }
     y += 24;
+    label(12, y, T("Avisar antes de que llegue el gato", "Tell me before the cat comes"), MUTED); y += 12;
+    static const int mins[] = { 0, 5, 10 };
+    const char *ahead[] = { "No", "5 min", "10 min" };
+    int na = M.s.notice_min == 10 ? 2 : M.s.notice_min ? 1 : 0;
+    if (chips(12, y, ahead, 3, &na)) { M.s.notice_min = mins[na]; changed(); }
+    y += 24;
     // work blocks
     hline(ui.c, 8, y - ui.scroll, APP_W - 16, SHADOW); y += 8;
     label(12, y, T("Bloques de trabajo", "Work blocks"), MUTED); y += 14;
@@ -2052,6 +2058,25 @@ static bool extension_seen(i64 now) {
     return plat_stat(p, &d, &mt, &sz) && now - mt < 90;
 }
 
+// ---- a word before the cat comes ---------------------------------------------------------
+static uint32_t notice_ms;
+static void notice_tick(uint32_t ms, i64 now) {
+    if (notice_ms && ms - notice_ms < 5000) return;
+    notice_ms = ms ? ms : 1;
+    if (!M.s.notice_min) return;
+    bool sites = !M.s.apps && extension_seen(now);         // with apps chosen, both answers are the same
+    if (!M.s.apps && !sites) return;                       // nothing to cover
+    i64 at = notice_due(&M, now, sites);
+    if (!at) return;
+    M.s.notice_at = at; changed();
+    int n = notice_minutes(at, now);
+    char title[100];
+    if (n < 1) str_copy(title, T("El gato llega en menos de 1 minuto", "The cat comes in less than 1 minute"), sizeof title);
+    else snprintf(title, sizeof title, n == 1 ? T("El gato llega en %d minuto", "The cat comes in %d minute") : T("El gato llega en %d minutos", "The cat comes in %d minutes"), n);
+    plat_notify(title, sites ? T("Guarda lo que estés haciendo: va a tapar tus páginas.", "Save what you are doing: it will cover your websites.")
+                             : T("Guarda lo que estés haciendo: va a tapar tus apps.", "Save what you are doing: it will cover your apps."));
+}
+
 void app_init(void) {
     snprintf(save_path, sizeof save_path, "%s/notmeow.txt", plat_data_dir());
     char *txt = plat_read_file(save_path, 0);
@@ -2106,6 +2131,7 @@ void app_tick(void) {
         say(cb); changed();
     }
     coins_seen = M.s.coins;
+    notice_tick(ms, now);
     if (dirty && ms - dirty_at > 800) app_save_now();
     bridge_tick(ms, now);
     update_tick(ms, now);

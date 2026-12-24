@@ -10,6 +10,7 @@
 #include "../src/bridge.h"
 #include "../src/update.h"
 #include "../src/shop.h"
+#include "../src/notice.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -800,9 +801,137 @@ static void test_bets(void) {
     CHECK(!bet_oldest(&m.s)[0] && !m.s.bet_week[0] && !m.s.bet);
 }
 
+// Lives n seconds from t0 the way the app does, ten at a time, and checks that every minute
+// cover_start said exactly when the cat would come. Everything in m falls on tens of seconds.
+#define LIVE_MAX (26 * 360)
+static int live_starts;                                    // how many arrivals the comparison saw
+static void live(const Model *from, i64 t0, int secs, bool sites, int margin, const char *what) {
+    static Model m; m = *from;
+    static bool on[LIVE_MAX + 1]; static i64 said[LIVE_MAX + 1];
+    int n = secs / 10, bad = 0;
+    for (int i = 0; i <= n; i++) {
+        i64 t = t0 + (i64)i * 10;
+        tick_rules(&m, t);
+        on[i] = should_block(&m, t) || (sites && should_block_sites(&m, t));
+        if (i && on[i] && !on[i - 1]) live_starts++;
+        said[i] = i % 6 == 5 ? cover_start(&m, t + 3, margin, sites) : i % 6 ? -1 : cover_start(&m, t, margin, sites);
+    }
+    for (int i = 0; i + margin / 10 + 1 <= n; i++) {
+        if (said[i] < 0) continue;
+        i64 now = t0 + (i64)i * 10 + (i % 6 == 5 ? 3 : 0), want = 0;
+        for (int k = i + 1; k <= n && !on[i] && !want && t0 + (i64)k * 10 <= now + margin; k++) if (on[k]) want = t0 + (i64)k * 10;
+        if (said[i] != want && !bad++) printf("     %s: at +%d said %lld, not %lld\n", what, i * 10, (long long)(said[i] ? said[i] - t0 : 0), (long long)(want ? want - t0 : 0));
+    }
+    CHECK(!bad);
+}
+static unsigned dice_s = 7;
+static int dice(int n) { dice_s = dice_s * 1103515245u + 12345u; return (int)((dice_s >> 16) % (unsigned)n); }
+static Task *notice_task(Model *m, int kind, i64 due) {
+    Task *t = task_add(m); t->kind = kind; t->free = kind == KIND_TIME ? FREE_TIMER : FREE_FILE; t->minutes = 25; t->due = due; t->created = due - 86400; return t;
+}
+static void notice_base(Model *m) { model_defaults(m); str_copy(m->s.app[0].id, "notepad.exe", 160); m->s.apps = 1; }
+
+static void test_notice(void) {
+    static Model m, r;
+    i64 day = at(2027, 1, 13, 0, 0);                       // a Wednesday
+    // a planned time, to the second; nothing when it covers already, is too far, or has nothing to cover
+    notice_base(&m);
+    Task *t = notice_task(&m, KIND_DELIVER, at(2027, 1, 15, 23, 59)); t->plan_at = at(2027, 1, 13, 17, 0) + 20;
+    i64 p = t->plan_at;
+    CHECK(cover_start(&m, p - 300, 300, false) == p && cover_start(&m, p - 301, 300, false) == 0 && cover_start(&m, p - 1, 300, false) == p);
+    CHECK(cover_start(&m, p, 300, false) == 0 && cover_start(&m, p + 60, 300, false) == 0);
+    live(&m, day, 86400, false, 300, "planned");
+    m.s.apps = 0;
+    CHECK(cover_start(&m, p - 300, 300, false) == 0 && cover_start(&m, p - 300, 300, true) == p);
+    live(&m, day, 86400, true, 300, "only websites");
+    m.s.apps = 1;
+    m.s.pause_until = p + 130;                             // the pause outlasts the plan
+    CHECK(cover_start(&m, p - 300, 600, false) == p + 130);
+    live(&m, day, 86400, false, 600, "pause");
+    m.s.pause_until = 0; t->plan_at = at(2027, 1, 13, 6, 0);   // planned before the hours: the hours decide
+    CHECK(cover_start(&m, at(2027, 1, 13, 7, 56), 300, false) == at(2027, 1, 13, 8, 0));
+    live(&m, day, 86400, false, 300, "hours");
+    // the net before it is due, with seconds
+    notice_base(&m); notice_task(&m, KIND_DELIVER, at(2027, 1, 13, 23, 59) + 50);
+    CHECK(cover_start(&m, at(2027, 1, 13, 11, 55), 300, false) == at(2027, 1, 13, 11, 59) + 50);
+    live(&m, day, 86400, false, 600, "net");
+    // a focus task at midnight; yesterday's is over by then, and so is a timer that ends first
+    notice_base(&m); m.s.day_start = m.s.day_end = 0;
+    notice_task(&m, KIND_TIME, at(2027, 1, 14, 12, 0));
+    CHECK(cover_start(&m, at(2027, 1, 13, 23, 55), 300, false) == at(2027, 1, 14, 0, 0));
+    live(&m, day + 43200, 86400, false, 300, "focus at midnight");
+    notice_base(&m); m.s.day_start = 0; m.s.day_end = 480; m.s.last_day = 20270113;
+    notice_task(&m, KIND_TIME, at(2027, 1, 13, 12, 0));
+    CHECK(cover_start(&m, at(2027, 1, 13, 23, 55), 300, false) == 0);
+    live(&m, day + 43200, 86400, false, 300, "yesterday's focus");
+    notice_base(&m); t = notice_task(&m, KIND_TIME, at(2027, 1, 13, 12, 0));
+    t->plan_at = at(2027, 1, 13, 17, 0); t->timer_started = t->plan_at - 26 * 60;
+    CHECK(cover_start(&m, at(2027, 1, 13, 16, 56), 300, false) == 0);
+    t->timer_started += 120;
+    CHECK(cover_start(&m, at(2027, 1, 13, 16, 56), 300, false) == t->plan_at);
+    // a block: its start, the end of its breaks, and the net after it
+    notice_base(&m);
+    Block *b = block_add(&m.s); b->days = 0x7F;            // 16:00 to 19:00, 50 and 10
+    t = notice_task(&m, KIND_DELIVER, at(2027, 1, 13, 23, 59) + 30); t->block = b->id;
+    CHECK(cover_start(&m, at(2027, 1, 13, 15, 55), 300, false) == at(2027, 1, 13, 16, 0) && !cover_after_rest(&m, at(2027, 1, 13, 16, 0)));
+    CHECK(cover_start(&m, at(2027, 1, 13, 16, 55), 300, false) == at(2027, 1, 13, 17, 0) && cover_after_rest(&m, at(2027, 1, 13, 17, 0)));
+    CHECK(cover_start(&m, at(2027, 1, 13, 18, 55), 300, false) == at(2027, 1, 13, 19, 0));     // over: the net has it
+    live(&m, day, 86400, false, 300, "block");
+    m.s.day_end = 17 * 60; live(&m, day, 86400, false, 600, "block after hours");
+    b->start = 22 * 60; b->end = 1440; live(&m, day + 43200, 86400, false, 600, "block until midnight");
+    // when to say it
+    notice_base(&m); t = notice_task(&m, KIND_DELIVER, at(2027, 1, 15, 23, 59)); t->plan_at = p = at(2027, 1, 13, 17, 0);
+    CHECK(m.s.notice_min == 5);
+    CHECK(!notice_due(&m, p - 301, false) && notice_due(&m, p - 300, false) == p && !notice_due(&m, p, false));
+    m.s.notice_min = 10; CHECK(notice_due(&m, p - 600, false) == p);
+    m.s.notice_min = 0; CHECK(!notice_due(&m, p - 60, false));
+    m.s.notice_min = 5; m.s.notice_at = p; reload(&m); t = &m.t[0];
+    CHECK(m.s.notice_at == p && !notice_due(&m, p - 200, false));                               // said already, also after opening again
+    t->plan_at = p + 60; CHECK(notice_due(&m, p - 200, false) == p + 60);                        // the plan moved
+    // a break: only its last minute; something else that starts inside it is said as always
+    notice_base(&m); b = block_add(&m.s); b->days = 0x7F;
+    t = notice_task(&m, KIND_DELIVER, at(2027, 1, 15, 23, 59)); t->block = b->id;
+    p = at(2027, 1, 13, 17, 0);
+    CHECK(!notice_due(&m, p - 300, false) && !notice_due(&m, p - 61, false) && notice_due(&m, p - 60, false) == p);
+    CHECK(notice_due(&m, at(2027, 1, 13, 15, 55), false) == at(2027, 1, 13, 16, 0));
+    t = notice_task(&m, KIND_DELIVER, at(2027, 1, 15, 23, 59)); t->plan_at = p - 120;
+    CHECK(notice_due(&m, p - 300, false) == p - 120);
+    CHECK(notice_minutes(1000, 1000 - 296) == 5 && notice_minutes(1000, 1000 - 200) == 3 && notice_minutes(1000, 1000 - 57) == 1 && notice_minutes(1000, 1000 - 20) == 0);
+    // saving: an old file, and broken values
+    model_read(&r, "[settings]\nnet_hours=12\n"); CHECK(r.s.notice_min == 5 && !r.s.notice_at);
+    model_read(&r, "[settings]\nnotice_min=7\n"); CHECK(r.s.notice_min == 5);
+    model_read(&r, "[settings]\nnotice_min=-10\n"); CHECK(r.s.notice_min == 5);
+    r.s.notice_min = 0; reload(&r); CHECK(r.s.notice_min == 0);
+    r.s.notice_min = 10; reload(&r); CHECK(r.s.notice_min == 10);
+    // everything mixed, by chance (always the same chance)
+    for (int k = 0; k < 24; k++) {
+        notice_base(&m);
+        m.s.apps = dice(4) > 0; m.s.net_hours = 2 + dice(20);
+        int h = dice(4);
+        if (!h) m.s.day_start = m.s.day_end = 0;
+        else { m.s.day_start = dice(1440); m.s.day_end = dice(1440); }
+        if (dice(2)) m.s.pause_until = day + dice(8640) * 10;
+        for (int i = dice(3); i > 0; i--) {
+            b = block_add(&m.s); b->start = dice(1200); b->end = b->start + 30 + dice(1410 - b->start);
+            b->work = 5 + dice(60); b->rest = dice(20);
+            if (dice(2)) b->days = 0x7F; else b->date = 20270113 + dice(2);
+        }
+        for (int i = 1 + dice(3); i > 0; i--) {
+            bool focus = dice(3) == 0;
+            t = notice_task(&m, focus ? KIND_TIME : KIND_DELIVER, focus ? day + 43200 + dice(2) * 86400 : day + dice(3 * 8640) * 10);
+            if (m.s.blocks && dice(2)) t->block = m.s.block[dice(m.s.blocks)].id;
+            else if (dice(2)) t->plan_at = day + dice(9000) * 10;
+            if (focus && dice(3) == 0) t->timer_started = day + dice(8640) * 10;
+        }
+        char name[24]; snprintf(name, sizeof name, "mixed %d", k);
+        live(&m, day, 26 * 3600, dice(2), dice(2) ? 300 : 600, name);
+    }
+    CHECK(live_starts > 40);                               // the comparison had something to compare
+}
+
 int main(int argc, char **argv) {
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "tests/fixtures");
-    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update(); test_shop(); test_midnight(); test_focus(); test_last_week(); test_bets();
+    test_totp(); test_rules(); test_blocks(); test_streak(); test_save(); test_json(); test_canvas(); test_ical(); test_checks(); test_sprites(); test_konami(); test_bridge(); test_view(); test_update(); test_shop(); test_midnight(); test_focus(); test_last_week(); test_bets(); test_notice();
     printf("%d checks, %d failed\n", runs, fails);
     return fails != 0;
 }

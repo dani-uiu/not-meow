@@ -30,6 +30,8 @@ Tener algo para dentro de dos días no quiere decir que lo vayas a hacer ahora, 
 
 Cuando una tarea ya está contando, no se puede mover para más tarde.
 
+Unos 5 minutos antes de que llegue el gato sale un aviso, para que guardes tu partida o tu mensaje. En Ajustes lo puedes cambiar a 10 minutos o quitarlo. Al final de un descanso avisa 1 minuto antes.
+
 ## Gatos
 
 Misifus, Triki y Dami. Hay un cuarto personaje si aguantas una semana.

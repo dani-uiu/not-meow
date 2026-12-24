@@ -12,7 +12,7 @@ SRC="src/mac/main.m src/app.c src/ui.c src/model.c src/gfx.c src/font.c src/spri
 clang -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -O2 -std=gnu11 -fobjc-arc \
       -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-deprecated-declarations \
       $SRC -o "$APP/Contents/MacOS/NotMeow" \
-      -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -weak_framework ServiceManagement
+      -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -framework UserNotifications -weak_framework ServiceManagement
 
 sed "s/VERSION/$VERSION/g" res/mac/Info.plist > "$APP/Contents/Info.plist"
 cp res/notmeow.icns "$APP/Contents/Resources/notmeow.icns"

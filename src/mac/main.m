@@ -4,6 +4,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <UserNotifications/UserNotifications.h>
 #include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
@@ -346,6 +347,41 @@ void plat_show_main(void) {
 }
 void plat_quit(void) { running = false; }
 bool plat_main_visible(void) { return main_win.visible && !main_win.miniaturized; }
+
+// ---- notifications ----------------------------------------------------------------------------
+@interface NoteDelegate : NSObject <UNUserNotificationCenterDelegate> @end
+@implementation NoteDelegate
+// Show it even while our own window is in front.
+- (void)userNotificationCenter:(UNUserNotificationCenter *)c willPresentNotification:(UNNotification *)n
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done {
+    done(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList | UNNotificationPresentationOptionSound);
+}
+- (void)userNotificationCenter:(UNUserNotificationCenter *)c didReceiveNotificationResponse:(UNNotificationResponse *)r
+         withCompletionHandler:(void (^)(void))done {
+    if ([r.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier])
+        dispatch_async(dispatch_get_main_queue(), ^{ plat_show_main(); });
+    done();
+}
+@end
+// The first one makes macOS ask for permission; after that it answers by itself. Without
+// permission, or outside a real .app, nothing happens.
+void plat_notify(const char *title, const char *text) {
+    if (!NSBundle.mainBundle.bundleIdentifier) return;
+    static NoteDelegate *delegate;                                // the center does not keep it
+    UNMutableNotificationContent *c = [UNMutableNotificationContent new];
+    c.title = @(title); c.body = @(text); c.sound = UNNotificationSound.defaultSound;
+    i64 asked = plat_now();
+    @try {
+        UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+        if (!delegate) delegate = [NoteDelegate new];
+        center.delegate = delegate;
+        [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound
+                              completionHandler:^(BOOL granted, NSError *error) {
+            if (!granted || plat_now() - asked > 20) return;      // allowed too late: the minutes it says are no longer true
+            [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:@"notice" content:c trigger:nil] withCompletionHandler:nil];
+        }];
+    } @catch (NSException *e) { (void)e; }
+}
 
 // ---- new versions ---------------------------------------------------------------------------
 // The zip is opened next to the app, the app is swapped for the new one, the new one starts

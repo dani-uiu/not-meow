@@ -47,6 +47,8 @@ void plat_quit(void) {}
 void plat_sleep(int ms) { (void)ms; }
 const char *plat_self_id(void) { return "notmeow.exe"; }
 void plat_bridge_register(void) {}
+static char told[200]; static int tells;               // the last notification, and how many
+void plat_notify(const char *title, const char *text) { snprintf(told, sizeof told, "%s|%s", title, text); tells++; }
 
 void app_debug_screen(int s, int task);
 void app_debug_witness(const char *name);
@@ -134,6 +136,33 @@ static void give_up_checks(Canvas *c, Model *m, const char *sfx) {
     *m = keep; m->s.who = WHO_BISCUIT; task_find(m, late)->created = fake_now - 60;
     app_debug_screen(1, late); app_frame(c, &in); click(c, bx, by); click(c, bx, by);
     check(!task_find(m, late), "a task just made is deleted in two clicks");
+    *m = keep; fake_now = keep_now;
+}
+
+// A tick of the app at that moment, far enough from the last one to look for the cat's arrival.
+static void tick_at(i64 t) { fake_now = t; fake_ticks += 6000; app_tick(); }
+// The notification before the cat comes, through app_tick; and its setting.
+static void notice_checks(Canvas *c, Model *m, const char *sfx) {
+    static Model keep; keep = *m;
+    i64 keep_now = fake_now, p = time_of(2027, 1, 13, 17, 0, 0);
+    Input in = none(); char n[64];
+    model_defaults(m); m->s.apps = 1; str_copy(m->s.app[0].id, "discord.exe", 160); str_copy(m->s.app[0].name, "Discord", 80);
+    Task *t = task_add(m); str_copy(t->title, "Ensayo", TITLE_MAX); t->kind = KIND_DELIVER; t->free = FREE_FILE; t->due = p + 3 * 86400; t->plan_at = p;
+    tells = 0;
+    tick_at(p - 310); check(tells == 0, "notice: not yet");
+    tick_at(p - 298); check(tells == 1 && !strncmp(told, L("El gato llega en 5 minutos|", "The cat comes in 5 minutes|"), 27), "notice: 5 minutes");
+    tick_at(p - 290); tick_at(p - 60); check(tells == 1, "notice: only once");
+    t->plan_at = p + 60; tick_at(p); check(tells == 2 && strstr(told, L("en 1 minuto|", "in 1 minute|")), "notice: the plan moved, 1 minute");
+    t->plan_at = p + 200; tick_at(p + 20); check(tells == 3 && strstr(told, L("en 3 minutos|", "in 3 minutes|")), "notice: the minutes really left");
+    t->plan_at = p + 600; tick_at(p + 900); check(tells == 3, "notice: nothing when it woke up covered");
+    t->plan_at = p + 1200; m->s.notice_min = 0; tick_at(p + 1000); check(tells == 3, "notice: turned off");
+    m->s.notice_min = 5; m->s.apps = 0; tick_at(p + 1010); check(tells == 3, "notice: nothing to cover");
+    m->s.apps = 1; tick_at(p + 1020); check(tells == 4, "notice: something to cover again");
+    app_debug_screen(3, 0); app_frame(c, &in); app_frame(c, &in);
+    Input wheel = none(); wheel.mx = 100; wheel.my = 200; wheel.wheel = -110;
+    app_frame(c, &wheel); app_frame(c, &in);
+    check(shows(c, L("Avisar antes de que llegue el gato", "Tell me before the cat comes"), MUTED), "notice: the setting");
+    snprintf(n, sizeof n, "46-ajustes-aviso-%s", sfx); save(c, n, 2);
     *m = keep; fake_now = keep_now;
 }
 
@@ -378,6 +407,7 @@ int main(void) {
             task_remove(m, ct->id); m->s.ical_url[0] = 0; fake_now = keep3;
         }
         give_up_checks(&c, m, sfx);
+        notice_checks(&c, m, sfx);
         // the home list with nothing to show: every kind of empty, with and without the filters open
         {
             static Model keepM; keepM = *m;

@@ -55,6 +55,7 @@ void plat_quit(void) {}
 void plat_sleep(int ms) { usleep((useconds_t)ms * 1000); }
 const char *plat_self_id(void) { return "notmeow"; }
 void plat_bridge_register(void) {}
+void plat_notify(const char *t, const char *x) { (void)t; (void)x; }
 
 int main(int argc, char **argv) {
     if (argc > 2 && !strcmp(argv[1], "--groups")) {

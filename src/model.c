@@ -3,6 +3,7 @@
 #endif
 #include "nm.h"
 #include "shop.h"
+#include "notice.h"
 #include "sprites.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,6 +71,7 @@ void model_defaults(Model *m) {
     m->s.day_start = 8 * 60;
     m->s.day_end = 21 * 60 + 30;
     m->s.net_hours = 12;
+    m->s.notice_min = 5;
     m->s.next_block = 1;
     m->s.canvas_import = true;
     m->s.autostart = true;
@@ -392,6 +394,7 @@ char *model_write(const Model *m) {
     kv_i(&b, "who", s->who);
     kv_i(&b, "day_start", s->day_start); kv_i(&b, "day_end", s->day_end);
     kv_i(&b, "net_hours", s->net_hours); kv_i(&b, "next_block", s->next_block);
+    kv_i(&b, "notice_min", s->notice_min); kv_i(&b, "notice_at", s->notice_at);
     kv_s(&b, "canvas_url", s->canvas_url); kv_s(&b, "canvas_token", s->canvas_token);
     kv_s(&b, "ical_url", s->ical_url);
     kv_i(&b, "streak", s->streak); kv_i(&b, "best_streak", s->best_streak);
@@ -484,6 +487,7 @@ void model_read(Model *m, const char *text) {
             if (0) {}
             I("next_id", m->next_id); I("who", s->who);
             I("day_start", s->day_start); I("day_end", s->day_end); I("net_hours", s->net_hours); I("next_block", s->next_block);
+            I("notice_min", s->notice_min); I("notice_at", s->notice_at);
             S("canvas_url", s->canvas_url); S("canvas_token", s->canvas_token); S("ical_url", s->ical_url);
             I("streak", s->streak); I("best_streak", s->best_streak);
             I("luna", s->luna); I("luna_seen", s->luna_seen); I("last_day", s->last_day);
@@ -529,6 +533,7 @@ void model_read(Model *m, const char *text) {
     if (s->day_start < 0 || s->day_start > 1440) s->day_start = 480;
     if (s->day_end < 0 || s->day_end > 1440) s->day_end = 1290;
     if (s->net_hours < 1 || s->net_hours > 72) s->net_hours = 12;
+    if (!notice_choice_ok(s->notice_min)) s->notice_min = 5;
     if (!view_choice_ok(s->view_ahead)) s->view_ahead = 7;
     if (!view_choice_ok(s->view_back)) s->view_back = 1;
     if (s->turn_work < 0 || s->turn_work > 1440) s->turn_work = 0;

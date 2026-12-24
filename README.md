@@ -30,6 +30,8 @@ Having something due in two days doesn't mean you'll do it now, so you choose wh
 
 Once a task is counting, you can't move it to later.
 
+About 5 minutes before the cat comes you get a notification, so you can save your game or your message. In Settings you can make it 10 minutes or turn it off. At the end of a break it tells you 1 minute before.
+
 ## Cats
 
 Misifus, Triki and Dami. There is a fourth one if you keep it up for a week.

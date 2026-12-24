@@ -36,6 +36,9 @@ void plat_minimize_main(void);
 void plat_quit(void);
 void plat_sleep(int ms);
 const char *plat_self_id(void);
+// A system notification that keeps out of the way: no focus taken, quiet when the computer is
+// in do not disturb, dropped if it cannot be shown now. A click on it opens the main window.
+void plat_notify(const char *title, const char *text);
 // Tells the browsers where the extension's helper is (this same program). Quiet if it cannot.
 void plat_bridge_register(void);
 // New versions. Can this copy of the app be replaced where it is (a folder it may write to,
